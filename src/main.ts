@@ -5,6 +5,7 @@ import {
 } from 'lucide'
 import { clamp, clock, loadRace } from './race'
 import { Profile } from './profile'
+import { Standings } from './standings'
 import { TerrainView } from './scene'
 import type { Mode } from './camera'
 
@@ -56,6 +57,7 @@ async function start() {
   const view = new TerrainView(race, canvas, jump)
   await view.load()
   const profile = new Profile(race, seek, () => time)
+  const standings = new Standings(race)
   const { director } = view
   const splits = race.data.splits
   const elapsed = get('#elapsed')
@@ -65,12 +67,13 @@ async function start() {
   const arrow = get<SVGElement>('#leg .lucide-arrow-right')
   get('#duration').textContent = clock(race.duration)
 
-  function metrics() {
+  function metrics(seeking = false) {
+    standings.update(time, speed, seeking)
     const point = race.at(time)
     elapsed.textContent = clock(time)
     distance.textContent = (point.distance / 1000).toFixed(2)
     altitude.textContent = String(Math.round(point.alt))
-    const next = splits.findIndex(t => t > time)
+    const next = race.nextControl(time)
     from.textContent = next === -1 ? '도착' : next === 1 ? '출발' : (next - 1) + '번'
     arrow.style.display = next === -1 ? 'none' : ''
     to.textContent = next === -1 ? '' : next === 16 ? '도착' : next + '번'
@@ -101,6 +104,7 @@ async function start() {
   function playback(next: boolean) {
     if (next && time >= race.duration) {
       time = 0
+      metrics(true)
       director.reset(director.mode)
       immediate = true
     }
@@ -118,7 +122,7 @@ async function start() {
     time = clamp(seconds, 0, race.duration)
     immediate = true
     if (!playing || time === race.duration) playback(false)
-    metrics()
+    metrics(true)
     wake()
   }
 
@@ -201,7 +205,10 @@ async function start() {
     metrics()
     wake()
   }
-  new ResizeObserver(resize).observe(canvas)
+  const layout = new ResizeObserver(resize)
+  layout.observe(canvas)
+  layout.observe(get('header'))
+  layout.observe(get('#dock'))
   document.fonts.ready.then(resize)
   status.hidden = true
   resize()

@@ -10,6 +10,13 @@ import { Director } from './camera'
 import { Race } from './race'
 import { Labels } from './labels'
 
+function legMaterial(opacity: number) {
+  return new LineMaterial({
+    color: 0x8c279f, dashed: true, dashSize: 11, gapSize: 6,
+    depthTest: false, depthWrite: false, fog: false, transparent: true, opacity,
+  })
+}
+
 export class TerrainView {
   readonly director: Director
   private renderer: WebGLRenderer
@@ -17,6 +24,9 @@ export class TerrainView {
   private mist = new Fog(0xe4ece1)
   private labels: Labels
   private course?: Mesh
+  private legs: Line2[] = []
+  private normalLeg = legMaterial(.68)
+  private activeLeg = legMaterial(1)
   private route = new LineGeometry()
   private lastPartial = -1
   private land = new MeshBasicMaterial()
@@ -104,6 +114,14 @@ export class TerrainView {
     this.course.visible = false
     this.scene.add(this.course)
 
+    for (let destination = 1; destination < this.race.data.controls.length; destination++) {
+      const geometry = new LineGeometry().setPositions(this.race.legVertices(destination))
+      const leg = new Line2(geometry, this.normalLeg)
+      leg.computeLineDistances()
+      this.legs.push(leg)
+      this.scene.add(leg)
+    }
+
     const vertices = this.race.data.track.slice(0, this.race.duration + 1)
       .flatMap(([x, z]) => [x, this.race.terrain(x, z) + 2, z])
     this.route.setPositions(vertices)
@@ -122,6 +140,7 @@ export class TerrainView {
     }
     this.course.visible = active
     this.forest.visible = !active
+    for (const leg of this.legs) leg.visible = !active
     this.land.color.set(active ? 0xccccbe : 0xffffff)
   }
 
@@ -155,7 +174,12 @@ export class TerrainView {
     this.width = canvas.clientWidth
     this.height = canvas.clientHeight
     this.renderer.setSize(this.width, this.height, false)
-    this.director.resize(this.width, this.height)
+    const compact = this.width <= 790 || this.height <= 590
+    const top = document.querySelector('header')!.getBoundingClientRect().bottom
+    const bottom = document.querySelector(compact ? '#dock' : '.player')!.getBoundingClientRect().top
+    const right = compact ? document.querySelector('aside')!.getBoundingClientRect().left : this.width
+    this.director.resize(this.width, this.height, top, bottom, right)
+    this.labels.resize(top, bottom, right)
   }
 
   draw(time: number, dt: number, immediate: boolean, preview: boolean) {
@@ -164,6 +188,16 @@ export class TerrainView {
     this.mist.far = pose.range * 1.72
     this.showPath(time, preview)
     const factor = (this.width < 650 ? .75 : 1) * (pose.range < 1150 ? 1.2 : 1)
+    const destination = this.race.nextControl(time)
+    this.normalLeg.linewidth = 2 * factor
+    this.activeLeg.linewidth = 3.5 * factor
+    // Move the dashes toward the next control even when it is beyond the camera frame.
+    this.activeLeg.dashOffset = -time * .3
+    this.legs.forEach((leg, index) => {
+      const active = index + 1 === destination
+      leg.material = active ? this.activeLeg : this.normalLeg
+      leg.renderOrder = active ? 0 : -1
+    })
     this.outline.linewidth = 7.4 * factor
     this.trail.linewidth = 4.5 * factor
     this.renderer.render(this.scene, this.director.camera)

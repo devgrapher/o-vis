@@ -28,17 +28,16 @@ export class Director {
       .map(([x, z]) => new Vector3(x, race.terrain(x, z), z))
   }
 
-  resize(width: number, height: number) {
+  resize(width: number, height: number, top: number, bottom: number, rightEdge: number) {
     this.portrait = width < height * .92
-    const top = document.querySelector('header')!.getBoundingClientRect().bottom + (width <= 550 ? 46 : 0)
-    const bottom = document.querySelector('.player')!.getBoundingClientRect().top - (this.portrait ? 43 : 0)
-    const viewport = Math.max(bottom - top, 150)
-    this.camera.setViewOffset(width, height, 0, (height - bottom - top) / 2, width, height)
+    const viewport = Math.max(bottom - top, 1)
+    const offsetX = (width - rightEdge) / 2
+    this.camera.setViewOffset(width, height, offsetX, (height - bottom - top) / 2, width, height)
     const yaw = this.portrait ? -7 * rad : 81 * rad
     const pitch = this.portrait ? 59 * rad : 43 * rad
     const target = new Vector3(0, 135, 0)
-    const halfWidth = width * (this.portrait ? .375 : .407)
-    const halfHeight = viewport * (this.portrait ? .42 : .405)
+    const halfWidth = Math.max(1, Math.min(rightEdge / 2 - 20, width * (this.portrait ? .375 : .407)))
+    const halfHeight = Math.max(1, Math.min(viewport / 2 - 18, viewport * (this.portrait ? .42 : .405)))
     const focal = height * .5 / Math.tan(this.camera.fov * rad * .5)
     // In camera coordinates, find the nearest range enclosing every GPS sample
     // in the usable rectangle. Recenter for perspective foreshortening.

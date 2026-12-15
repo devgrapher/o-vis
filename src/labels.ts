@@ -6,19 +6,23 @@ type Label = { element: HTMLElement, anchor: Vector3, id: number }
 
 export class Labels {
   private labels: Label[] = []
+  private container = document.getElementById('labels')!
+  private controlGap = 30
   private runner = document.querySelector<HTMLElement>('#runner')!
   private text = document.querySelector<HTMLElement>('#runner-label')!
   private needle = document.querySelector<HTMLElement>('#compass i')!
   private north = document.querySelector<HTMLElement>('#compass span')!
   private scale = document.querySelector<HTMLElement>('.scale div')!
   private metres = document.querySelector<HTMLElement>('.scale span')!
+  private top = 0
+  private bottom = 0
+  private right = 0
 
   constructor(private race: Race, seek: (time: number) => void) {
-    const container = document.getElementById('labels')!
     const add = (element: HTMLElement, x: number, z: number, id = -1) => {
       const anchor = new Vector3(x, race.terrain(x, z) + 2, z)
       this.labels.push({ element, anchor, id })
-      container.append(element)
+      this.container.append(element)
     }
     race.data.controls.forEach(([x, z], i) => {
       if (!i) return
@@ -44,6 +48,14 @@ export class Labels {
     add(stream, -778, 445)
   }
 
+  resize(top: number, bottom: number, right: number) {
+    this.top = top
+    this.bottom = bottom
+    this.right = right
+    const size = parseFloat(getComputedStyle(this.container).getPropertyValue('--control-size'))
+    this.controlGap = size + (right < window.innerWidth ? 1 : 3)
+  }
+
   draw(camera: PerspectiveCamera, width: number, height: number, time: number, yaw: number, range: number, course: boolean) {
     const project = (point: Vector3) => {
       const pos = point.clone().project(camera)
@@ -56,37 +68,47 @@ export class Labels {
     const here = project(new Vector3(runner.x, this.race.terrain(runner.x, runner.z) + 2, runner.z))
     place(this.runner, here.x, here.y)
     const times = this.race.data.splits
-    const current = times.findIndex((t, i) => time >= t && time < Math.min(t + 38, times[i + 1]))
-    this.text.textContent = time < 30 ? '출발' : time >= this.race.duration ? '도착' :
-      current > 0 ? current + '번 통과' : ''
-    this.text.hidden = !this.text.textContent
-    const taken = [here]
-    if (!this.text.hidden) taken.push({ ...here, y: here.y - 40 })
-    const runnerSlots = taken.length
+    const destination = this.race.nextControl(time)
+    const current = Number(this.text.dataset.control)
+    const halfWidth = this.text.offsetWidth / 2
+    const labelHeight = this.text.offsetHeight
+    const labelX = Math.min(this.right - halfWidth - 8, Math.max(halfWidth + 8, here.x))
+    const roomAbove = here.y - this.top
+    const roomBelow = this.bottom - here.y
+    const below = (roomAbove < labelHeight + 26 && roomAbove < roomBelow) ||
+      (time < 30 && this.bottom - this.top < 220 && roomBelow > labelHeight + 18)
+    const labelY = here.y + (below ? 1 : -1) * (22 + labelHeight / 2)
+    this.text.classList.toggle('below', below)
+    this.text.style.setProperty('--shift', (labelX - here.x) + 'px')
+    const taken: { x: number, y: number }[] = []
     for (const { element, anchor, id } of this.labels) {
       const pos = project(anchor)
       const { depth } = pos
       let { x, y } = pos
       const outside = depth > 1 || depth < -1 || x < 12 || x > width - 12 || y < 12 || y > height - 10
-      const gap = id === -1 ? 68 : width < 640 ? 25 : 30
+      const gap = id === -1 ? 68 : this.controlGap
       // Keep nearby numbered markers readable in the overview, especially 8 and 9.
-      for (const p of taken.slice(runnerSlots)) {
+      for (const p of taken) {
         const distance = Math.hypot(x - p.x, y - p.y)
         if (id > 0 && distance > 0 && distance < gap) {
           x += (x - p.x) * (gap - distance) / distance
           y += (y - p.y) * (gap - distance) / distance
         }
       }
-      const overlap = taken.some(p => Math.hypot(p.x - x, p.y - y) < gap - .1)
-      const underHeader = y < 112 && (x < 365 || x > width - 345)
+      const behindBadge = !this.text.hidden && Math.abs(labelX - x) < halfWidth + gap / 2 &&
+        Math.abs(labelY - y) < (labelHeight + gap) / 2
+      const overlap = behindBadge || Math.hypot(here.x - x, here.y - y) < gap ||
+        taken.some(p => Math.hypot(p.x - x, p.y - y) < gap - .1)
+      const underHeader = y < this.top + 10
       element.hidden = outside || overlap || (id === -1 && (course || underHeader))
       if (element.hidden) continue
       if (id > 0) {
         element.classList.toggle('done', times[id] <= time)
         element.classList.toggle('current', id === current)
+        element.classList.toggle('destination', !course && id === destination)
       }
       place(element, x, y)
-      taken.push({ x, y, depth })
+      taken.push({ x, y })
     }
     this.needle.style.transform = 'rotate(' + yaw + 'rad)'
     const radius = this.needle.clientHeight / 2 + 3

@@ -9,6 +9,7 @@ export class Profile {
   private fill = new Path2D()
   private width = 0
   private height = 0
+  private compact = false
   private left = 38
   private floor = 0
   private preview?: number
@@ -39,13 +40,16 @@ export class Profile {
   }
 
   private y(alt: number) {
-    return this.floor - (alt - 50) / 150 * (this.floor - 6)
+    const top = this.compact ? 2 : 6
+    return this.floor - (alt - 50) / 150 * (this.floor - top)
   }
 
   resize() {
     this.width = this.canvas.clientWidth
     this.height = this.canvas.clientHeight
-    this.floor = this.height - 20
+    this.compact = this.height < 40
+    this.left = this.compact ? 6 : 38
+    this.floor = this.height - (this.compact ? 2 : 20)
     const scale = devicePixelRatio
     this.canvas.width = Math.round(this.width * scale)
     this.canvas.height = Math.round(this.height * scale)
@@ -60,12 +64,8 @@ export class Profile {
     this.fill.closePath()
   }
 
-  draw(time: number) {
-    if (!this.width) return
+  private drawAxes() {
     const ctx = this.ctx
-    this.input.value = String(Math.round(time))
-    this.input.setAttribute('aria-valuetext', clock(time))
-    ctx.clearRect(0, 0, this.width, this.height)
     ctx.font = '520 10px Inter, sans-serif'
     ctx.fillStyle = '#697c73'
     ctx.textAlign = 'left'
@@ -89,6 +89,15 @@ export class Profile {
     }
     ctx.textAlign = 'right'
     ctx.fillText(clock(this.race.duration).slice(1), this.width - 4, this.height - 3)
+  }
+
+  draw(time: number) {
+    if (!this.width) return
+    const ctx = this.ctx
+    this.input.value = String(Math.round(time))
+    this.input.setAttribute('aria-valuetext', clock(time))
+    ctx.clearRect(0, 0, this.width, this.height)
+    if (!this.compact) this.drawAxes()
     const gradient = ctx.createLinearGradient(0, 0, 0, this.floor)
     gradient.addColorStop(0, '#83b799bb')
     gradient.addColorStop(1, '#b9d7bc42')
@@ -116,7 +125,7 @@ export class Profile {
       ctx.strokeStyle = color
       ctx.stroke()
       ctx.beginPath()
-      ctx.arc(this.x(t), this.y(this.race.at(t).alt), 5, 0, 2 * Math.PI)
+      ctx.arc(this.x(t), this.y(this.race.at(t).alt), this.compact ? 3 : 5, 0, 2 * Math.PI)
       ctx.fillStyle = color
       ctx.fill()
       ctx.strokeStyle = '#fff'
