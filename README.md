@@ -1,85 +1,78 @@
 # o-vis
 
-오리엔티어링 지도 한 장을 3D로 복원하고 여러 참가자의 GPX를 같은 지형에서 재생하는 ESM 패키지입니다. **지도 편집기, 지형 생성기, 재생기**를 각각 사용할 수 있습니다. 선수, 순위, 외부 표고 자료는 선택 사항입니다.
+o-vis turns a scanned orienteering map into a 3D terrain model and replays a GPS track on it. **Build the terrain once, then reuse it for each runner.** Each viewer can display the map alone or with one track at a time.
 
-## 로컬에서 사용하기
+The editor, terrain builder, archive utilities, and viewer are independent ES modules. You can run the full workflow in a browser, embed individual components in an application, or generate maps in a Node.js worker. The default reconstruction follows the printed contours. An optional digital elevation model (DEM) supplies absolute elevation and uphill direction.
 
-Node.js 22.18 이상과 pnpm을 사용합니다. 3D 화면에는 WebGL 2를 지원하는 브라우저가 필요합니다.
+[Run the demo](#run-the-demo) · [Install](#install) · [Browser integration](#browser-integration) · [Server-side generation](#server-side-generation) · [Coordinates and elevation](#coordinates-and-elevation) · [Replay data](#replay-data) · [Terrain reconstruction](#terrain-reconstruction) · [Contour inspection](#contour-inspection) · [Map archives](#map-archives) · [Development](#development)
+
+## Run the demo
+
+Use Node.js 22.18 or later and pnpm for development. The editor and viewer require a browser with WebGL 2.
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-1. 첫 화면에서 JPG, PNG, WebP 또는 PDF 첫 페이지를 엽니다. 범례와 여백을 제외할 영역을 드래그하고 축척, DPI, 등고선 간격을 확인한 뒤 **3D 복원**을 누릅니다.
-2. **지도 입히기**와 **원본**에서 기호와 등고선을 대조합니다. 필요하면 **직접 보정**으로 지도에 적힌 표고를 입력하고 식생, 길, 물, 건물 등을 수정합니다.
-3. **GPS 기준점 설정**에서 서로 멀리 떨어진 지점 2~6곳을 찍고 WGS84 위도·경도를 입력합니다. **보정 적용**을 누르면 회전과 축척을 맞추고 자동으로 표고 자료(DEM)를 받아 지형을 만듭니다. 3곳부터 정렬 오차가 표시됩니다. 지도 영역을 다시 자르면 기존 기준점과 보정이 초기화됩니다.
-4. **지도 열기**를 누르면 3D 지형을 살펴볼 수 있습니다. GPS 좌표가 있는 지도에서 **GPX 불러오기**로 경로를 선택합니다. 파일을 바꿔도 지도 분석을 반복하지 않습니다.
-5. **지도 파일 저장**으로 재생용 `.ovis` 파일을 다운로드합니다. 다음에 **저장한 지도 열기**로 이 지형을 바로 사용합니다. GPX는 브라우저 메모리에서만 처리하며 새로고침하면 다시 선택해야 합니다.
+Open the local URL printed by Vite. The demo controls are in Korean.
 
-**도솔산 예제 보기**(`/?demo`, 기존 `/replay.html`)에서 기존 경기의 기록, 지점과 순위를 확인할 수 있습니다. 지도 설정에서 같은 코스의 다른 스캔을 컨트롤에 맞추거나 높이를 변경한 뒤 재생을 이어갈 수 있습니다. **내 GPX로 보기**는 예제 선수의 기록을 해제합니다. 예제에 필요한 파일과 변환은 `demo/`, `public/data/`, `scripts/`에만 있습니다.
+- Open `/?demo` for the Dosolsan sample race. Switch between the terrain and the printed map, jump to a control, or choose **Use my GPX** to clear the sample recording and keep the map. `/replay.html` redirects to this example.
+- Open `/` to start with a scan or open a saved `.ovis` map. The demo keeps your work and GPX in memory until you reload the page. Download the map to keep the reconstructed terrain.
 
-## 등고선 검증
+### Create a map from a scan
 
-지도 설정에서 높이 계산 방식을 선택하고 **등고선 검증**을 누릅니다. 원본 위에서 확대하거나 이동하면서 세 가지 보기를 전환할 수 있습니다. 검증에는 높이 강조 전의 미터 단위 고도를 사용합니다.
+1. Choose a JPEG, PNG, WebP, or PDF file up to 100 MiB. The editor reads the first page of a PDF. Drag a rectangle around the map to exclude the legend and margins. Confirm the printed scale, scan DPI, and contour interval, then select **Reconstruct in 3D**. The defaults are 1:10,000, a 5 m interval, and 50% detection sensitivity.
+2. To replay a GPX, set **GPS reference points**. Mark 2–6 well-separated locations and enter their WGS84 latitudes and longitudes. Select **Apply corrections** to fit the map and request elevation tiles. With at least three points, the editor displays the root mean square alignment error in metres. You can disable [automatic elevation](#elevation-sources) before applying.
+3. Compare the terrain, the original map draped over the terrain, and the flat scan. Click to inspect elevation. Use [contour inspection](#contour-inspection) to find suspect lines. Manual corrections let you set known elevations, invert relief, or repaint vegetation and features. **Changing the crop clears the registration, elevation data, and edits.**
+4. Open the map in the viewer. Load a GPX to replay a run, or explore the terrain directly. Select **Save map file** to download a `.ovis` archive. Reopening it goes straight to the viewer. Keep the source scan and calibration inputs for future edits.
 
-- **고도 편차**는 추적한 선마다 최고 고도에서 최저 고도를 뺀 값입니다. 0.5m 이하는 초록, 0.5m 초과 1m 이하는 노랑, 1m 초과는 빨강입니다. 선 양쪽에서 경사 방향을 판단하기 어려우면 편차에 관계없이 파랑으로 표시합니다.
-- 색상 항목을 눌러 해당 선만 골라 보거나 **편차가 가장 큰 선**부터 차례로 살펴보세요. 선을 누르면 평균, 최고, 최저 고도와 이웃한 선의 평균 고도 차이가 표시됩니다. 양수면 이웃한 선이 더 높습니다. 끊어진 선은 여러 개로 세고 갈색 기호도 선으로 인식할 수 있습니다.
-- **복원선 대조**는 선택한 지형의 삼각형을 지도 등고 간격마다 수평으로 잘라 파란 선으로 표시합니다. 전체 보기에서는 추적한 선들의 평균 고도와 길이로 기준을 추정합니다. 한 선을 선택하면 그 선의 평균 고도에 맞춰 다시 그리며, 선택한 원본 선은 주황색 점선으로 표시합니다.
-- **원본**은 검증 표시를 숨깁니다. 검증은 편집기에서만 제공되며 저장한 지형과 리플레이에 영향을 주지 않습니다.
+Drag to rotate and use the wheel or a pinch gesture to zoom. During timed replay, click the map to focus it, press Space to play or pause, and use the arrow keys to move 10 seconds. The camera can follow the runner, frame the entire course, or switch views automatically.
 
-## 자동 표고 가져오기
+## Install
 
-브라우저가 지도의 네 모서리를 기준으로 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)에서 필요한 [Terrarium 타일](https://github.com/tilezen/joerd/blob/master/docs/formats.md#terrarium)을 가져옵니다. AWS에 해당 지역의 타일 번호와 접속 IP가 노출됩니다. 원도, 기준점 좌표, GPX는 보내지 않습니다. 사이트에 콘텐츠 보안 정책이 있다면 `connect-src`에 `https://elevation-tiles-prod.s3.amazonaws.com`을 허용하세요. [지역별 표고 자료 출처](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)는 저장한 지도의 출처에도 연결합니다.
-
-- **지도 정보 → 높이 기준**에서 **등고선 기준 · 표고 참고**를 확인하세요. 기준점을 바꾸면 표고를 다시 가져옵니다. 같은 기준점으로 식생이나 높이를 수정하면 받은 자료를 재사용합니다.
-- 조회에 실패하면 기준점이 유지됩니다. **보정 적용**을 다시 누르거나 **표고 파일 선택**으로 북향 WGS84 GeoTIFF를 지정하세요. 직접 선택한 파일을 우선 사용합니다. **자동 표고 가져오기**를 끄면 외부 요청 없이 등고선으로 높이를 추정합니다.
-- 편집기는 타일을 지도 범위로 잘라 WGS84 GeoTIFF로 변환해 `project.settings.dem`에 담습니다. `buildTerrain`과 재생기는 표고를 내려받지 않습니다. 기존 지형 격자나 좌표 변환이 연결된 프로젝트에는 자동 조회를 적용하지 않습니다.
-
-## 패키지 빌드와 설치
-
-```sh
-pnpm test
-pnpm test:package
-pnpm build
-pnpm pack --pack-destination dist
-```
-
-`dist/lib/`에 모듈과 TypeScript 선언이, `dist/demo/`에 데모 웹 앱이 생성됩니다. 패키지에는 데모와 지도 데이터가 포함되지 않습니다. 다른 프로젝트에서는 공개 저장소의 `main` 브랜치를 참조합니다.
+Install the package from Git in the consuming project.
 
 ```sh
 pnpm add 'git+https://github.com/devgrapher/o-vis.git#main'
 ```
 
-| 진입점 | 주요 기능 |
+The `prepack` script builds `dist/lib/` from source. Keep build dependencies available during installation. Commit the consuming project's lockfile to pin the resolved revision. To pick up a newer revision of `main`, run `pnpm update o-vis --no-save` in that project and review the lockfile change. For a local package build, see [Development](#development).
+
+| Import | Use it for | Runtime |
+| --- | --- | --- |
+| [`o-vis`](src/index.ts) | `MapEditor`, `ReplayViewer`, and their prop types | React `^18.2.0` or `^19.0.0` |
+| [`o-vis/editor`](src/editor.ts) | `mountEditor`, `decode`, `initial`, `buildJob`, `reconstruct`, `forReplay` | Browser |
+| [`o-vis/viewer`](src/viewer.ts) | `mountViewer`, `parseGpx`, `raceFromGpx`, `raceFromPoints` | Browser |
+| [`o-vis/builder`](src/builder.ts) | `buildTerrain`, `Cover`, and the `Job` and `Model` types | Browser or Node.js |
+| [`o-vis/map`](src/map.ts) | `createMap`, `selectedHeights`, coordinate transforms, and `heightAt` | Browser or Node.js |
+| [`o-vis/archive`](src/archive.ts) | `packMap` and `unpackMap` in either runtime, `saveMap` and `openMap` with a canvas | Browser or Node.js |
+
+Only the root React entry point requires React. The package includes ES modules and TypeScript declarations. The demo application and sample race data stay in this repository.
+
+## Browser integration
+
+### Choose where to start
+
+| What you have | What to do |
 | --- | --- |
-| `o-vis` | React 18.2 또는 19의 `ReplayViewer`, `MapEditor` |
-| `o-vis/viewer` | `mountViewer`, `parseGpx`, `raceFromGpx`, `raceFromPoints` |
-| `o-vis/editor` | `mountEditor`, `decode`, `initial`, `buildJob`, `reconstruct`, `forReplay` |
-| `o-vis/builder` | 브라우저 워커와 Node에서 같은 픽셀 계산을 실행하는 `buildTerrain` |
-| `o-vis/map` | `createMap`, `fitScan`, `projectGps`, `worldAt`, `pageAt`, `heightAt` |
-| `o-vis/archive` | 브라우저의 `openMap`, `saveMap`과 Node에서도 사용하는 `packMap`, `unpackMap` |
+| A scan to calibrate interactively | Render `MapEditor` or call `mountEditor`. The `onSave` callback receives a `Workspace`. |
+| An edited `Workspace` | Call `forReplay(work)` for an immediate preview, or `await saveMap(forReplay(work))` for a portable `Blob`. |
+| A saved `.ovis` file or HTTP response | Pass the `File` or response `Blob` to `await openMap(blob)` once. Reuse the resulting `ReplayMap`. |
+| A `ReplayMap` and a runner's track | Pass `map` and either `gpx` or `data` to `ReplayViewer` or `mountViewer`. Changing tracks reuses the terrain. |
 
-## React에서 연결하기
+### React
 
-아래 컴포넌트는 이미 생성한 지도와 선택적인 GPX를 받습니다. `gpx`를 생략하면 지형을 먼저 표시하고, 위치가 등록된 지도에 파일 선택 버튼을 제공합니다. `map`은 브라우저에서 `await openMap(blob)`으로 한 번 연 뒤 재사용하세요. `openMap`은 `o-vis/archive`에서 가져옵니다.
+These components can live on separate screens. The host supplies `store` to download or persist the archive. To resume editing in the same session, keep the `Workspace` and pass it back through the editor's `map` prop. The viewer's `map` prop takes a `ReplayMap`.
 
 ```tsx
-import { ReplayViewer, type ReplayMap } from 'o-vis'
+import { MapEditor, ReplayViewer, type ReplayMap } from 'o-vis'
 
-export function Replay({ map, file }: { map: ReplayMap, file?: File }) {
-  return <ReplayViewer map={map} gpx={file} style={{ height: 640 }} />
-}
-```
-
-지도 편집기는 빈 화면에서 시작할 수 있습니다. 기존 편집 상태가 있으면 `map`에 `Workspace`를 전달합니다. `onSave`는 지형과 원본이 있는 작업 상태를 전달합니다. 예를 들어 다음과 같이 재생용 파일을 만들 수 있습니다.
-
-```tsx
-import { MapEditor } from 'o-vis'
-
-export function Edit({ store }: { store: (file: Blob) => Promise<void> }) {
+export function Edit({ store }: { store: (archive: Blob) => Promise<void> }) {
   return (
-    <MapEditor style={{ height: 720 }}
+    <MapEditor
+      style={{ height: 720 }}
+      saveLabel="Save map"
       onSave={async work => {
         const { forReplay, saveMap } = await import('o-vis/editor')
         await store(await saveMap(forReplay(work)))
@@ -87,46 +80,221 @@ export function Edit({ store }: { store: (file: Blob) => Promise<void> }) {
     />
   )
 }
+
+export function Replay({ map, gpx }: { map: ReplayMap, gpx?: File }) {
+  return <ReplayViewer map={map} gpx={gpx} style={{ height: 640 }} />
+}
 ```
 
-- 두 컴포넌트는 마운트 후 브라우저 모듈을 불러옵니다. 기본 높이는 부모의 100%입니다. 부모 높이가 정해져 있지 않으면 `style`로 높이를 지정하세요. 인스턴스별 Shadow DOM을 사용합니다.
-- `onError(error)`로 오류를 받을 수 있습니다. 재생기의 `onSettings`, 편집기의 `onClose`에 화면 이동을 연결합니다. URL, 브라우저 히스토리, 문서 제목은 호스트가 관리합니다.
-- React 없이 사용할 때는 `mountViewer(host, options)`, `mountEditor(host, options)`에 전용 요소를 전달합니다. 화면을 제거할 때 반환된 객체의 `destroy()`를 호출하세요. 재생기는 `play()`, `pause()`, `seek(seconds)`, 동일한 좌표 원점의 지형을 바꾸는 `apply(map)`을 제공합니다.
-- `MapEditor`의 `onBuild(project)`는 복원 전에 호출됩니다. `buildJob(project)`로 분석용 입력을 얻을 수 있습니다. 브라우저 미리보기는 워커에서 실행합니다. 서버 작업 예약, 원본과 편집 내역 보관, 공개 버전 관리와 접근 권한은 호스트에서 처리합니다.
+- Both wrappers render a container during server-side rendering and load the browser modules after mount. They use a separate Shadow DOM per instance. Set an explicit height or give the parent a defined height.
+- Keep `map`, `data`, and array props stable between renders. Changing those references or the GPX recreates the viewer and resets playback.
+- Supply `onError(error)` for errors, `onSettings` on the viewer to navigate to the editor, and `onClose` on the editor to navigate back. The host owns routing and storage.
+- The editor awaits `onBuild(project)` after any automatic DEM lookup, then starts its local worker to build the preview. Use `onSave(work, preview)` to accept a reviewed map or submit a server job. Supplying this callback enables the save button. The `preview` flag is true when the user requests playback from the configured `previewLeg`.
 
-## 재생 데이터
+### Without React
 
-- `gpx`에는 로컬 `File` 또는 GPX XML 문자열을 전달합니다. 기록 시각으로 보간하고 트랙 구간 경계와 120초를 초과한 공백에서는 경로를 끊습니다. `maxGapSeconds`로 간격을 바꿀 수 있습니다. 시각이 전혀 없으면 경로만 표시합니다. 위경도 오류, 일부 시각 누락, 중복·역순 시각은 오류로 처리합니다. 파일 크기는 최대 32 MiB, 지점 수는 최대 10만 개입니다.
-- `startTime`은 시간대가 포함된 ISO 8601 시각입니다. 생략하면 첫 기록부터 시작합니다. `splits`는 출발 0과 도착을 포함한 누적 초 배열입니다. `controls`는 해당 순서의 `[동쪽 m, 남쪽 m]` 배열입니다. 실제 컨트롤 좌표가 있으면 코스와 번호를 표시합니다.
-- `standings`에는 출발부터 각 지점 순서로 `null` 또는 `{ overall, split, tied?, rivals? }`를 전달합니다. `rivals`는 다른 선수의 `[직전 누적 초 또는 null, 구간 초]` 배열입니다. `event`, `athlete`, `category`, `date`는 표시용 문자열입니다.
-- 이미 지역 좌표로 변환한 경로라면 `data={{ track, times }}`를 사용합니다. `track`은 `[동쪽 m, 남쪽 m, 고도 m]`의 배열이며 `times`는 0부터 시작하는 경과 초입니다. 생략하면 1초 간격입니다. 좌표 원점은 지도와 같아야 합니다.
-- 지도를 클릭해 포커스를 둔 뒤 스페이스 바로 재생·정지하고 좌우 방향키로 10초씩 이동합니다. 드래그로 회전하고 휠이나 두 손가락으로 확대합니다. 지도 번호와 재생 바에서도 시점을 이동할 수 있습니다.
+Give each instance a dedicated HTML element with a defined height. This example loads an archive from a URL supplied by the host. Omitting `gpx` and `data` lets the user choose a GPX locally on a georeferenced map.
 
-## 서버에서 지형을 한 번 생성하기
+```ts
+import { openMap } from 'o-vis/archive'
+import { mountViewer } from 'o-vis/viewer'
 
-이미지 디코딩과 저장은 호스트에서 처리합니다. `job.image`는 자른 원본을 한 변 최대 2048픽셀로 축소한 `{ width, height, data: Uint8ClampedArray }` RGBA 이미지입니다. `texture`는 같은 영역의 고해상도 PNG, JPEG 또는 WebP입니다. `job.aspect`에는 축소 전 영역의 가로/세로 비율을 넣습니다.
+export async function showMap(host: HTMLElement, url: string) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('Map download failed')
+  const map = await openMap(await response.blob())
+  return mountViewer(host, { map, onError: error => console.error(error) })
+}
+```
+
+The returned viewer exposes `playing`, `play()`, `pause()`, `seek(seconds)`, `apply(map, previewLeg?)`, and `destroy()`. With a track loaded, `apply` requires the same geographic origin. If the origin changes, reopen the map and track together. A valid `previewLeg` starts playback at the corresponding split, with `0` for the start.
+
+`mountEditor(host, options)` accepts the same editor callbacks as the React wrapper. Call `destroy()` when removing an instance. Its shadow root stays attached, so use a fresh element if you later mount a React application in that space. [demo/main.ts](demo/main.ts) shows how to pause the viewer while editing, update the terrain, and return to playback.
+
+### Build a preview without the editor UI
+
+Use this path when the host supplies the calibration form. Set the crop on `scan` before calling `initial` so the calculated dimensions reflect it. `reconstruct(project, onProgress?, signal?)` runs the analysis in a Web Worker and supports cancellation with an `AbortSignal`.
+
+```ts
+import { decode, defaults, forReplay, initial, reconstruct, type Workspace } from 'o-vis/editor'
+import type { Tie } from 'o-vis/builder'
+
+export async function preview(file: File, ratio: number, ties: Tie[], dem?: File) {
+  const { scan, factor } = await decode(file)
+  const project = initial(scan, factor, ratio)
+  project.settings.edits = ties.map(point => ({ kind: 'tie', point }))
+  project.settings.dem = dem
+  const result = await reconstruct(project)
+  const work: Workspace = { ...result, matches: [], options: { ...defaults } }
+  return forReplay(work)
+}
+```
+
+This example uses the full scan and the default 5 m contour interval. Pass an empty `ties` array and omit `dem` for an unregistered map. Programmatic reconstruction uses the elevation data you supply. Only the interactive editor fetches tiles automatically.
+
+## Server-side generation
+
+Use the same [`buildTerrain`](src/builder.ts) function as the browser worker. The host handles image decoding, transport, job scheduling, access control, and storage. The builder needs no browser, race data, or network calls.
+
+1. In the editor's `onSave` callback, call `buildJob(work.project)`. Encode `work.original` as a PNG, JPEG, or WebP texture. Both images must cover the same crop and orientation.
+2. Send the job metadata, raw RGBA bytes, texture, and any DEM or regional grid as separate fields or binary sections. Recreate the typed arrays and DEM `File` on the server. JSON alone loses the binary data. For `settings`, pass `name` from `work.project.scan.name`, `options` from `work.options`, and any `origin` and `attribution` from `work.project`.
+3. Run `buildArchive` below and store its `Blob` once per map version. A browser can fetch it once, call `openMap`, and reuse the map for subsequent replays.
 
 ```ts
 import { buildTerrain, type Job } from 'o-vis/builder'
-import { createMap } from 'o-vis/map'
+import { createMap, type MapSettings } from 'o-vis/map'
 import { packMap } from 'o-vis/archive'
 
-export async function publish(name: string, job: Job, texture: Blob) {
+export async function buildArchive(
+  job: Job,
+  texture: Blob,
+  settings: Pick<MapSettings, 'name' | 'origin' | 'attribution' | 'options'>,
+) {
   const model = await buildTerrain(job)
   const map = createMap(model, {
-    name, edits: job.edits, aspect: job.aspect, transform: job.transform,
+    ...settings,
+    edits: job.edits,
+    aspect: job.aspect ?? job.image.width / job.image.height,
+    transform: job.transform,
   })
   return packMap(map, texture)
 }
 ```
 
-- `Job`에 `widthM`, `heightM`, `interval`(등고선 간격 m), `sensitivity`(0~1), `invert`, `edits`를 제공합니다. 인쇄 크기는 픽셀 수 × 0.0254 × 축척 분모 / DPI로 계산합니다.
-- GPS 기준점은 `{ kind: 'tie', point: { u, v, lat, lon } }`입니다. `u, v`는 잘라낸 지도 왼쪽 위가 (0, 0), 오른쪽 아래가 (1, 1)입니다. 위경도 기준점이 있으면 회전과 크기를 추정합니다. 기존 지역 좌표를 쓰는 경우 `transform`과 이에 맞는 `origin: { lat, lon }`을 `createMap`에 직접 제공합니다. 원점이 없는 지도는 지역 좌표 경로 또는 지도 단독 보기에 사용할 수 있습니다.
-- 동쪽 +X, 위 +Y, 남쪽 +Z이고 거리와 고도는 미터입니다. 변환 `[a,b,c,d,e,f]`는 `x = a*u + b*v + c`, `z = d*u + e*v + f`입니다. 주자와 경로는 지형과 같은 삼각형에서 높이를 구합니다. 시계 고도는 그래프에 따로 표시합니다.
-- DEM은 GPS 기준점과 함께 `job.dem`에 북향 WGS84(EPSG:4326) 단일 밴드 GeoTIFF(미터)로 전달하거나, `job.grid`에 지역 좌표 원점 중심의 `ElevationGrid`로 전달합니다.
-- 스캔에서 갈색 선의 중심을 추적하고, 끊긴 구간이 짧고 양쪽 방향이 맞으면 이어 봅니다. 추적한 선마다 목표 고도를 하나씩 정하고 지형 삼각형에서 그 높이에 맞도록 주변을 보간합니다. **추출한 등고선** 레이어에는 원본에서 검출한 부분만 표시합니다.
-- 기본 모드 `guided`는 등고선을 기준으로 지형을 만듭니다. DEM은 각 선의 양쪽 중 어느 쪽이 높은지 판단하고 연결된 등고선 묶음의 절대고도를 정하는 데만 사용합니다. 한 사면에서 이웃한 선의 고도 차는 입력한 등고선 간격입니다. 능선이나 계곡을 사이에 둔 두 선은 같은 고도일 수 있습니다. 선 사이는 등고선 위치와 높이로 보간합니다.
-- `scan`(스캔만 사용)에서는 선의 간격과 방향, 선이 감싸는 영역과 파란색 수계로 상대 높이를 추정합니다. DEM이 없거나 경사 방향이 불분명할 때 이 추정값을 사용합니다. 능선과 계곡을 반대로 추정하거나 보조등고선과 다른 갈색 기호를 일반 등고선으로 읽을 수 있습니다.
-- 등고선을 찾지 못하면 지도를 평면으로 표시합니다. DEM이 있으면 지도 영역의 평균 표고를 기준으로 삼습니다. `dem`(비교용 표고 원본)에서 원래 표고를 따로 확인할 수 있습니다.
-- 가까운 등고선들이 같은 지형 격자에 걸리거나 선이 갈라져 따로 인식되면 같은 등고선 위에도 높이 차이가 남을 수 있습니다. 직접 입력한 기준 고도는 자동 계산보다 우선합니다.
-- `.ovis` v1에는 좌표 변환, 선택한 높이 격자, 지표면과 원도 이미지, 마스크, 식생과 구조물, 표시 설정을 담습니다. 기존 지도에 새 높이 계산 방식을 적용하려면 원도와 표고 자료로 다시 생성해 저장하세요. GPX, 순위, 원본 편집 이력과 지도 외곽 배경은 저장하지 않습니다. `GLB 저장`은 다른 3D 소프트웨어용이며, 원래 비율로 내보내려면 높이 강조를 1배로 설정하세요.
+When starting from a server-side image decoder, construct a [`Job`](src/scan/model.ts) directly. Use `buildTerrain(job, onProgress)` to receive status messages.
+
+| Field | Contract |
+| --- | --- |
+| `image` | `{ width, height, data }` with each dimension 2–2048 pixels and `width × height × 4` bytes of unpremultiplied RGBA in a `Uint8ClampedArray`, row by row from the top left. |
+| `aspect` | Width divided by height of the crop **before** resizing. The default uses the analysis image dimensions. |
+| `widthM`, `heightM` | Map dimensions in metres, each 10–100,000. A supplied transform or fitted GPS points determine the actual dimensions when available. |
+| `interval`, `sensitivity`, `invert` | Contour interval in metres (> 0 and ≤ 100), colour sensitivity from 0 to 1, and whether to reverse the reconstructed relief. |
+| `edits` | Array of GPS ties, height anchors, and paint strokes. Use `[]` for an unedited scan. |
+| `transform`, `dem`, `grid` | Optional registration and elevation inputs described below. |
+
+## Coordinates and elevation
+
+The same coordinate conventions apply to the builder, controls, tracks, and viewer.
+
+| Space | Convention |
+| --- | --- |
+| Cropped page | `u` increases right, `v` increases down. The top left is `(0, 0)` and the bottom right is `(1, 1)`. |
+| Geographic | WGS84 latitude and longitude in decimal degrees. `projectGps(origin, lat, lon)` returns local `{ x, z }`. |
+| Local 3D | Metres. East is +X, up is +Y, and south is +Z. A horizontal position is `[x, z]`. |
+
+A transform `[a, b, c, d, e, f]` maps page fractions to metres with `x = a*u + b*v + c` and `z = d*u + e*v + f`. Use `worldAt` for this conversion and `pageAt` for its inverse. To sample the selected terrain in metres, call `heightAt(selectedHeights(model, options.source), model.cols, model.rows, u, v)`.
+
+- **GPS registration.** Each tie pairs a page location with a geographic location. Add 2–6 edits of the form `{ kind: 'tie', point: { u, v, lat, lon } }`. `fitScan(ties, aspect)` takes the points, uses their mean latitude and longitude as the local origin, and fits a translation, rotation, and uniform scale. Pass the same `edits` and `aspect` to `createMap` so positions agree with the build.
+- **Existing course.** `registerScan(matches, controls, aspect)` fits at least two distinct `{ u, v, control }` matches to local control positions. The `control` index starts at 0. Passing at least two `controls` to the editor enables this workflow. With an explicit `transform`, supply its matching `origin` to `createMap` for GPX support. The transform alone contains no latitude or longitude.
+- **Unregistered scan.** The map is centred at local `(0, 0)`. Each printed dimension in metres is `crop pixels × factor × 0.0254 × scale denominator / DPI`. The `factor` from `decode` compensates for resizing. Local tracks work without GPS registration.
+
+### Elevation sources
+
+| Source | How it is used |
+| --- | --- |
+| Automatic tiles | On applying edits with at least two GPS ties, the editor requests [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) for the four-corner footprint. It decodes up to 16 Terrarium tiles, resamples them to a latitude/longitude grid, and stores a GeoTIFF in `project.settings.dem`. Unchanged ties allow reuse. An existing `transform` or `grid` skips the lookup. |
+| `job.dem` | A north-up, single-band GeoTIFF `File` in WGS84 (EPSG:4326) with elevations in metres. GPS ties are required even with a transform. The scan must fit inside the file and sampled elevations must be valid. A supplied file takes priority over automatic tiles and `grid`. |
+| `job.grid` | A north-up `ElevationGrid` centred at local `(0, 0)`. Supply `cols`, `rows`, row-major `Uint16Array` or `Float32Array` data, and `unitM` (metres per stored unit). `widthM` and `heightM` span the outer sample centres. The builder skips this reference if any map corner falls outside it. |
+
+Automatic lookup sends the tile indices to `https://elevation-tiles-prod.s3.amazonaws.com`. The provider sees the requested area and the client's IP address. The requests omit credentials, the referrer, the scan, exact reference points, and GPX data. Allow this origin in `connect-src` if your app restricts network requests. The editor retains [elevation credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) in the map attribution.
+
+If lookup fails, retry with the same points, select a local GeoTIFF, or disable automatic elevation to continue with contours alone. `buildTerrain`, `reconstruct`, and the viewer never download terrain tiles.
+
+## Replay data
+
+Supply one of the following inputs to `ReplayViewer` or `mountViewer`. If both are present, `gpx` takes precedence. If both are absent, the viewer displays the map and offers a GPX picker when `map.origin` exists.
+
+### GPX
+
+- GPX playback requires `map.origin`. Pass a `File` (up to 32 MiB) or GPX XML text as `gpx`. The [parser](src/gpx.ts) reads `trkseg/trkpt`, falling back to `rte/rtept` when no track segments exist. A recording must contain 2–100,000 points.
+- For playback, every point needs a strictly increasing ISO 8601 timestamp with a timezone. A track with no timestamps displays as a static route. Partial timestamps, duplicates, and invalid coordinates cause an error.
+- `startTime` defaults to the first sample. An explicit start, such as `2026-10-24T09:00:00+09:00`, must fall within the recording. Segment boundaries and pauses longer than `maxGapSeconds` (default 120) break the path. Start and finish cannot be interpolated across a gap.
+- Missing elevations use `altitude(x, z)` when provided, then interpolation within the same segment. If a segment has no usable elevation, the viewer hides altitude statistics. Recorded elevation drives the profile and ascent. The runner and path follow the terrain mesh.
+
+### Local coordinates and results
+
+For a track already in the map's coordinate system, pass `data` as [`RaceData`](src/race.ts). This example shows a start, one control, and a finish on a map centred near the local origin.
+
+```ts
+import type { RaceData } from 'o-vis/viewer'
+
+export const data: RaceData = {
+  track: [[-50, 0, 95], [0, 25, 100], [40, 10, 98]],
+  times: [0, 35, 65],
+  splits: [0, 35, 65],
+  controls: [[-50, 0], [0, 25], [40, 10]],
+}
+```
+
+- Each track point is `[east, south, elevation]` in metres. `times` contains increasing elapsed seconds starting at zero and defaults to one sample per second. `breaks` lists the zero-based indices where disconnected segments begin. Set `timed: false` for a static route or `hasAltitude: false` to hide elevation metrics.
+- For either input, at least half of the [track samples](src/path.ts) must be inside the mapped area, with at least one drawable segment. If a track fails this check, verify the crop, origin, and south-positive Z axis.
+- `splits` contains cumulative seconds from 0 through the official finish. The last split trims any later recording. `controls` supplies one `[east, south]` position per split, including start and finish. Without control coordinates, the viewer uses recorded positions at the splits and omits explicit course lines and numbers. Top-level `splits` and `controls` override those in `data`.
+- `standings` is indexed like `splits`. Each item is `null` or `{ overall, split, tied?, rivals? }`. The first two fields are ranks. Each rival is `[previous cumulative seconds or null, leg seconds]`. The viewer uses rivals to estimate rank between controls. Supply `event`, `athlete`, `category`, `date`, `note`, and `places` for optional labels and context.
+
+## Terrain reconstruction
+
+The [browser worker](src/scan/analysis.worker.ts) and Node.js run the same pixel analysis. The builder returns a `Model` containing elevation grids, a ground image, contour and course masks, and object placements. Rendering runs separately.
+
+1. **Prepare the scan.** [Decoding](src/scan/input.ts) limits the source canvas to a 6,000-pixel long edge and 16 million pixels. JPEG and PNG density metadata supply the DPI when available, with a 300 DPI fallback. The editor accepts crops at least 64 pixels on each side and up to a 12:1 aspect ratio. [`buildJob`](src/scan/workspace.ts) limits the analysis image to 2,048 pixels per side. The workspace retains the original crop for display.
+2. **Find contour ink.** [Colour filtering](src/scan/elevation.ts) selects brown pixels at the requested sensitivity. It checks nearby colours and the direction of dark edges to reject tan pavement, narrow road fills, and blended building outlines. Saturated orange-brown strokes can survive a road crossing. Small marks and solid patches are removed.
+3. **Trace lines.** [Centreline tracing](src/scan/contours.ts) thins the mask, splits paths at junctions, and bridges short gaps when the two endpoints agree in direction and have no intervening line. The extracted-contour layer shows the detected ink. The height solver also uses the inferred connections.
+4. **Fit heights.** [The solver](src/scan/contour-height.ts) assigns a target elevation to each trace. Neighbours on the same slope normally differ by one printed interval. Contours facing each other across a ridge or stream can have the same elevation. The solver fits these targets on the terrain triangles and smooths the surface between lines.
+5. **Apply corrections and classify features.** [Height anchors](src/scan/model.ts) adjust the fitted surface. One anchor shifts the elevation baseline. Multiple anchors interpolate corrections across the map. [Land cover](src/scan/cover.ts) determines ground colours and placements for vegetation, buildings, and rocks. Purple course ink produces a separate display mask. Course order and control coordinates come from replay data.
+6. **Render the result.** The [editor](src/scan/view.ts) and [viewer](src/scene.ts) use Three.js. The [replay surface](src/scan/replay-surface.ts) shares the terrain's triangle interpolation with the path and runner. An optional regional grid extends the scene beyond the scan. Vertical exaggeration defaults to 1.5× and leaves measured heights unchanged.
+
+### Height modes
+
+Choose `options.source` when creating a map. The editor offers the three modes when a reference grid is available. [`selectedHeights`](src/map.ts) returns the corresponding grid, falling back to `model.heights` if the requested grid is absent.
+
+| Mode | How the height grid is computed |
+| --- | --- |
+| `guided` (default) | Contour positions and the printed interval determine the relief. The solver compares DEM samples on both sides of each line to infer the uphill side. It uses the DEM to set a common elevation offset for each connected group of contours. |
+| `scan` | Estimates relative relief from contour crossings, line spacing, enclosed areas, and water features. Without a reference, this is also the default reconstruction. |
+| `dem` | Displays the reference grid resampled onto the map for comparison. It bypasses contour fitting, inversion, and manual height anchors. |
+
+Where the uphill side is unclear, the guided solver uses neighbouring lines and the scan estimate. If no directions can be resolved, it shifts the scan surface to match the mean reference elevation over the visible scan. With no detected contours, the initial surface is flat at the mean reference elevation or at zero.
+
+### Corrections and display options
+
+- In the two contour modes, the builder applies `invert` before `{ kind: 'height', point: { u, v }, meters }` corrections. Without a DEM, a known height anchors an otherwise relative surface.
+- A `{ kind: 'paint', points, radius, cover }` edit changes land cover and object placement. Its radius is a fraction of the image width and `cover` is a `Cover` value. Contour detection always uses the original scan, so painting over a false contour cannot erase it.
+- The default display options enable `trees` and `landmarks` and disable the extracted `contours` and `course` overlays. In the viewer, switching to the printed map hides 3D vegetation, structures, and added course lines to keep the symbols readable.
+
+## Contour inspection
+
+Open **Contour inspection** in the editor after choosing a height mode. It measures the selected surface in metres before vertical exaggeration. Inspection leaves the model unchanged.
+
+- **Elevation spread** measures the maximum minus minimum height along each visible trace. Green means ≤ 0.5 m, yellow means > 0.5 m through 1 m, and red means > 1 m. Blue takes precedence when the uphill direction is uncertain. Filter by colour or step through traces from the largest spread. Select a line to inspect its mean, extrema, and neighbours. A positive difference means the neighbour is higher.
+- **Reconstructed contours** shows blue lines where horizontal planes intersect the terrain triangles at the printed interval. The overview estimates the starting level from trace means weighted by length. Selecting a trace aligns the levels to its mean elevation and marks the source trace with an orange dashed line.
+- **Original** hides the overlays for comparison with the scan.
+
+A small spread shows that the fitted line is level. It cannot establish whether the line is a real contour or whether the absolute elevation is correct. Faint ink, form lines, and brown symbols can still cause mistakes. A broken contour can count as several traces, and closely spaced traces may share mesh vertices. Check the [trace measurements](src/scan/contour-review.ts) against the [reconstructed lines](src/scan/isolines.ts) and the original map before publishing.
+
+## Map archives
+
+A `.ovis` v1 archive is a replay snapshot. It stores **one selected height grid**, the map dimensions, coordinate transform, optional GPS origin, attribution, display options, ground RGBA, contour and course masks, objects, and the cropped map texture.
+
+| Operation | Result |
+| --- | --- |
+| `packMap(terrainMap, texture)` | Synchronous `application/octet-stream` Blob. Supply a texture Blob with MIME type `image/png`, `image/jpeg`, or `image/webp`. |
+| `await unpackMap(blob)` | `{ map, texture }` with a `TerrainMap` and the encoded image. The saved grid is available as `map.model.heights`. |
+| `await saveMap(replayMap)` | Browser shortcut that encodes the original canvas as PNG and packs the map. |
+| `await openMap(blob)` | Browser shortcut that decodes the texture into a canvas and returns a `ReplayMap`. |
+
+The [archive reader](src/archive.ts) accepts files up to 160 MiB. `openMap` limits the decoded texture to 20 million pixels. The archive omits GPX tracks, results, the editable project, source DEM, alternative height grids, and surrounding scenery. A printed course remains visible in the original texture.
+
+To apply a new reconstruction algorithm, rebuild from the original scan and calibration inputs and save a new archive. For editing across sessions, keep the source file, crop, print settings, registration, edits, elevation inputs, and display options separately. For other 3D tools, the editor can export the visible model as GLB. Set vertical exaggeration to 1× for true proportions.
+
+## Development
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm test` | Run the source tests, including scan recovery, contour inspection, DEM registration, archives, and replay alignment. |
+| `pnpm test:package` | Build the library and test the exported entry points, React server rendering, and Node.js archive round trip. |
+| `pnpm build:lib` | Build ES modules and TypeScript declarations in `dist/lib/`. |
+| `pnpm build:demo` | Type-check the source and demo, then build the standalone site in `dist/demo/`. |
+| `pnpm build` | Build both targets. |
+| `pnpm preview` | Serve the built demo locally. |
+| `pnpm pack --pack-destination dist` | Run the library build and create a package tarball under `dist/`. |
+
+[The sample loader](demo/dosolsan.ts) reads the bundled scan, regional elevation grid, background, trees, track, and optional standings from [public/data](public/data). [demo/geometry.ts](demo/geometry.ts) adapts the sample coordinates to the public map types. The [preparation script](scripts/prepare.py) is specific to that dataset. Running the demo requires no Python setup or external race service.

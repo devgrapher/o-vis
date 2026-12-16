@@ -1,6 +1,72 @@
 import { maxStrokeFor, traceContours } from './contours.ts'
 import { contourSamples, guidedContours, levelContours } from './contour-height.ts'
 
+// Before thinning, look for tan road fills and antialiasing along black
+// edges. Keep the context immutable while removing candidates from the mask.
+function removePavementAndEdges(mask: Uint8Array, pixels: Uint8ClampedArray, width: number, height: number) {
+  const dark = 1, tan = 2, yellow = 3, ink = 4, outside = 5
+  const tones = new Uint8Array(mask.length)
+  for (let i = 0; i < mask.length; i++) {
+    if (pixels[4 * i + 3] < 128) {
+      tones[i] = outside
+      continue
+    }
+    const r = pixels[4 * i], g = pixels[4 * i + 1], b = pixels[4 * i + 2]
+    const high = Math.max(r, g, b)
+    if (high < 100 && high - Math.min(r, g, b) < 46) tones[i] = dark
+    else if (r > 210 && g >= 150 && g - b > 65 && r - g < g - b) tones[i] = yellow
+    else if (r >= 160 && g >= 125 && b >= 85 && r - g > 18 && g - b > 10 && r - b < .55 * r) tones[i] = tan
+    else if (mask[i]) tones[i] = ink
+  }
+
+  // Check opposite sides along each of the eight compass directions.
+  // A solid building edge has a run of five dark pixels backed by three.
+  const steps = [1, width + 1, width, width - 1, -1, -width - 1, -width, 1 - width]
+  function darkRun(p: number, stride: number) {
+    return tones[p - stride] === dark && tones[p] === dark && tones[p + stride] === dark
+  }
+  function onEdge(i: number, paving: number) {
+    for (let k = 0; k < steps.length; k++) {
+      const d = steps[k], back = i - d
+      if (tones[back] !== dark && tones[back - d] !== dark) continue
+      const along = steps[(k + 2) % 8]
+      if (darkRun(back, along) && darkRun(back - d, along) &&
+          tones[back - 2 * along] === dark && tones[back + 2 * along] === dark) return true
+
+      const a = tones[i + d], b = tones[i + 2 * d]
+      if (a === yellow || b === yellow) return true
+      // A shoulder facing pavement, or a narrow road bordered on both sides.
+      if (paving >= 14 && (a === tan || b === tan)) return true
+      if (paving >= 3 && (a === dark || b === dark || tones[i + 3 * d] === dark)) return true
+    }
+    return false
+  }
+
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue
+    const r = pixels[4 * i], g = pixels[4 * i + 1], b = pixels[4 * i + 2]
+    // Preserve saturated orange-brown strokes across a road or building.
+    if (r - g > .3 * r && r - b > .6 * r && r - g > .8 * (g - b)) continue
+    const x = i % width, y = Math.floor(i / width)
+    let visible = 0, paving = 0, background = 0
+    const left = Math.max(0, x - 3), right = Math.min(width - 1, x + 3)
+    for (let z = Math.max(0, y - 3); z <= Math.min(height - 1, y + 3); z++) {
+      for (let p = z * width + left; p <= z * width + right; p++) {
+        if (tones[p] === outside) continue
+        visible++
+        if (tones[p] === tan) paving++
+        if (!tones[p]) background++
+      }
+    }
+    // Compare only visible pixels in the 7×7 window, including at a crop.
+    // A fill is mostly tan and has less than two rows' worth of background.
+    // A faded line normally still has paper on both sides.
+    const filled = paving >= 12 && 2 * paving > visible && 7 * background < 2 * visible
+    const inside = x >= 3 && x < width - 3 && y >= 3 && y < height - 3
+    if (filled || (inside && onEdge(i, paving))) mask[i] = 0
+  }
+}
+
 // Pixel and grid indices both start at the top left. Heights and contour
 // intervals are metres. Vertical exaggeration belongs to the renderer.
 function contourMask(pixels: Uint8ClampedArray, width: number, height: number, sensitivity: number) {
@@ -16,6 +82,8 @@ function contourMask(pixels: Uint8ClampedArray, width: number, height: number, s
         g < 166 + sensitivity * 52 && r - g > 25 - sensitivity * 22 &&
         g - b > 17 - sensitivity * 14 && r - b > 69 - sensitivity * 50) mask[i] = 1
   }
+
+  removePavementAndEdges(mask, pixels, width, height)
 
   // Discard small marks and filled swatches by connected component.
   const queue = new Int32Array(mask.length)

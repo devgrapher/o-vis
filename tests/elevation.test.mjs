@@ -41,6 +41,64 @@ test('course, clearings, black, blue, tiny marks, solid fills and transparent pi
   assert.ok(heights[0] > 100 && heights[0] < 150, 'exclude the transparent patch on the high side')
 })
 
+test('black building outlines suppress blended edges but preserve nearby brown ink', () => {
+  const edge = [175, 125, 78, 255]
+  const pixels = scan((x, y) => {
+    if (x >= 110 && x <= 114) return [206, 161, 119, 255] // an isolated, faded index contour
+    if (y < 30 || y > 210) return
+    if (x > 12 && x < 80) return [32, 29, 24, 255]
+    if (x === 80) return edge
+    if (x === 85) return brown
+    if (x < 180) return
+    if (y === 120) return brown
+    if (y < 150) return [245, 189, 79, 255]
+    if (y === 150) return [199, 148, 73, 255]
+    if (y === 151) return [35, 34, 28, 255]
+  })
+  const original = pixels.slice()
+  const { contours } = recover(pixels)
+  for (let y = 32; y < 208; y++) {
+    assert.equal(contours[y * width + 80], 0)
+    assert.equal(contours[y * width + 85], 255)
+    assert.equal(contours[y * width + 112], 255)
+  }
+  for (let x = 183; x < width - 3; x++) {
+    assert.equal(contours[150 * width + x], 0)
+    assert.equal(contours[120 * width + x], 255)
+  }
+  assert.deepEqual(pixels, original)
+})
+
+test('a contour can cross a broad paved road and a narrow lane without following either one', () => {
+  const pixels = scan((x, y) => {
+    if (y === 100) return brown
+    const offset = x - Math.floor(y / 3)
+    if (offset === 30 || offset === 54 || offset === 96 || offset === 99) return [33, 32, 34, 255]
+    if ((offset > 30 && offset < 54) || (offset > 96 && offset < 99)) return [206, 161, 119, 255]
+  })
+  const { contours, heights } = recover(pixels)
+  for (let x = 0; x < width; x++) assert.equal(contours[100 * width + x], 255)
+  for (const y of [40, 60, 140, 180]) {
+    for (const offset of [32, 45, 52, 97, 98]) {
+      assert.equal(contours[y * width + Math.floor(y / 3) + offset], 0)
+    }
+  }
+  assert.equal(traceContours(contours, width, height, 4).length, 1)
+  assert.ok(Math.abs(sample(heights, 30, 100) - sample(heights, 240, 100)) < .1)
+})
+
+test('a cropped road does not leave a false contour along its transparent edge', () => {
+  const pixels = scan((x, y) => {
+    const edge = 120 + Math.floor(y / 3)
+    if (x > edge) return [255, 255, 255, 0]
+    if (x > edge - 18) return [206, 161, 119, 255]
+    if (x >= edge - 20) return [26, 27, 25, 255]
+  })
+  const { coverage, heights } = recover(pixels)
+  assert.equal(coverage, 0)
+  assert.ok(heights.every(h => h === 0))
+})
+
 test('nested contours rise inward even when interrupted by printed course ink', () => {
   const pixels = scan((x, y) => {
     if (Math.abs(x - 150) <= 2) return purple

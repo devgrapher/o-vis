@@ -119,6 +119,28 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
   }
   t.diagnostic(`Scan ink ${(coverage * 100).toFixed(2)}%, scan-only range ${extent(scanHeights).max.toFixed(1)} m, guided ${min.toFixed(1)}–${max.toFixed(1)} m, ${grid.index.count / 3} triangles, ${objects.length / 6} objects`)
 
+  await t.test('Dosolsan rejects building fringes and paving but retains contours through the same streets', () => {
+    // Pixel coordinates on the 1024 × 2048 analysis image, independent of trace numbering.
+    const ink = (x, y) => model.contours[y * image.width + x] !== 0
+    const count = (x, y, w, h) => {
+      let n = 0
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (ink(i, j)) n++
+      return n
+    }
+    assert.equal(count(858, 1539, 24, 11), 0, 'yellow fringe along the southeastern building outline')
+    assert.ok(count(220, 1158, 17, 6) <= 3, 'western driveway above the crossing')
+    assert.ok(count(219, 1175, 15, 12) <= 3, 'western driveway below the crossing')
+    assert.equal(count(951, 753, 5, 5), 0, 'eastern road')
+    assert.equal(count(803, 1673, 4, 15), 0, 'narrow lane between houses')
+    const crossings = [
+      [220, 1165], [224, 1167], [227, 1168], [233, 1170], [236, 1170],
+      [946, 761], [949, 762], [952, 762],
+      [824, 513], [842, 526], [850, 548], [852, 564], // across a grey building
+      [777, 1805], [792, 1801], [803, 1799], // green strip between buildings
+    ]
+    for (const [x, y] of crossings) assert.ok(ink(x, y), `missing contour at ${x}, ${y}`)
+  })
+
   await t.test('long contour traces stay level across the whole Dosolsan mesh', () => {
     const lines = traceContours(model.contours, image.width, image.height, 9).filter(line => line.length >= 40)
     const count = lines.reduce((sum, line) => sum + line.length, 0)
