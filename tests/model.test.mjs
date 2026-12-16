@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { Mesh, MeshBasicMaterial, OrthographicCamera, Raycaster, Vector3 } from 'three'
 import { traceContours } from '../src/scan/contours.ts'
+import { reviewContours } from '../src/scan/contour-review.ts'
+import { isolines } from '../src/scan/isolines.ts'
 import { adjustHeights, extent, heightAt, paint, raceDimensions, sampleRaceGrid } from '../src/scan/model.ts'
 import { buildTerrain, Cover } from '../src/builder.ts'
 import { features, surface } from '../src/scan/terrain.ts'
@@ -132,6 +134,28 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
       const rms = Math.sqrt(squared / count)
       assert.ok(rms < tolerance, `within-contour RMS ${rms} m across ${lines.length} lines`)
     }
+  })
+
+  await t.test('the contour inspector and reverse overlay measure the same unexaggerated Dosolsan mesh', () => {
+    const original = heights.slice()
+    const { lines, datum } = reviewContours(model, heights, 5)
+    assert.ok(lines.length > 1000)
+    assert.ok(datum >= 0 && datum < 5)
+    const at = p => heightAt(heights, cols, rows, (p % image.width + .5) / image.width,
+      (Math.floor(p / image.width) + .5) / image.height)
+    for (const line of lines) {
+      close(at(line.maxPixel) - at(line.minPixel), line.spread)
+      assert.ok(line.mean >= line.min - .0001 && line.mean <= line.max + .0001)
+      assert.ok(line.neighbours.every(i => lines[i] && lines[i] !== line))
+    }
+    const segments = isolines(heights, cols, rows, 5, datum)
+    assert.ok(segments.length > 10000)
+    for (let i = 0; i < segments.length; i += 4) {
+      const u = (segments[i] + segments[i + 2]) / 2, v = (segments[i + 1] + segments[i + 3]) / 2
+      const level = (heightAt(heights, cols, rows, u, v) - datum) / 5
+      close(level, Math.round(level))
+    }
+    assert.deepEqual(heights, original)
   })
 
   await t.test('Dosolsan keeps the western spur and the descent from control 13 to 14', () => {

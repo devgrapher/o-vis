@@ -3,16 +3,8 @@ import {
   Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshStandardMaterial,
   Object3D, PlaneGeometry,
 } from 'three'
-import { extent, heightAt } from './model.ts'
+import { extent, heightAt, mapped } from './model.ts'
 import type { Model } from './model.ts'
-
-function mapped(model: Model, x: number, z: number) {
-  const { ground, cols, rows } = model
-  if (x < 0 || x >= cols - 1 || z < 0 || z >= rows - 1) return false
-  const u = Math.floor((x + .5) / (cols - 1) * ground.width)
-  const v = Math.floor((z + .5) / (rows - 1) * ground.height)
-  return ground.data[(v * ground.width + u) * 4 + 3] > 120
-}
 
 // A cutaway edge follows the actual mapped area, including the sample's alpha mask.
 export function surface(model: Model, heights: Float32Array, exaggeration: number) {

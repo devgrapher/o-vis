@@ -12,6 +12,7 @@ import { Matching } from './matching'
 import { defaults, reconstruct, selectedHeights, type Options, type Workspace } from './workspace'
 import { registerScan } from './registration'
 import { Editor } from './editor'
+import { ContourInspector } from './inspector'
 import { applyElevation } from './auto-dem'
 
 export interface EditorOptions {
@@ -35,17 +36,19 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
   const busy = get('busy')
   const marks = get<HTMLCanvasElement>('marks')
   const canvas = get<HTMLCanvasElement>('scene')
-  const modes = Array.from(root.querySelectorAll<HTMLButtonElement>('.modes button'))
+  const modes = Array.from(root.querySelectorAll<HTMLButtonElement>('#map-modes button'))
   let model: Model
   let project: Project
   let view: ScanView
   let editor: Editor
+  let inspector: ContourInspector
   let matching: Matching
   let work: Workspace
-  type Panel = 'settings' | 'editor' | 'matching'
+  type Panel = 'settings' | 'editor' | 'matching' | 'review'
   let current: Panel = 'settings'
   let scale = 1
   let layer: Layer = 'land'
+  let beforeReview: Layer = 'land'
   let toast = 0
   let task: AbortController | undefined
   let destroyed = false
@@ -99,6 +102,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     ctx.clearRect(0, 0, marks.clientWidth, marks.clientHeight)
     if (current === 'editor') editor.render(ctx, scale)
     if (current === 'matching') matching.render(ctx)
+    if (current === 'review') inspector.render(ctx, scale)
   }
 
   function onView(pixelsPerMeter: number, yaw: number) {
@@ -123,7 +127,8 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
   function display(): Display {
     const flat = layer === 'flat'
     const land = layer === 'land'
-    const { source } = options()
+    const settings = options()
+    const { source } = settings
     const base = source === 'dem'
     const assisted = !!model.reference && source !== 'scan'
     const heights = selectedHeights(model, source)
@@ -135,6 +140,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     boost.style.setProperty('--pct', (boost.valueAsNumber - 1) * 50 + '%')
     get('how').querySelector('span')!.textContent = current === 'matching' ? '번호를 선택하고 원본에서 컨트롤 중심을 누르세요' :
       current === 'editor' ? '원본 위에 보정할 위치를 표시하세요' :
+      current === 'review' ? '등고선을 눌러 고도 확인 · 드래그로 이동 · 휠로 확대' :
       flat ? '클릭으로 높이 확인 · 드래그로 이동 · 휠로 확대' : '클릭으로 높이 확인 · 드래그로 회전 · 우클릭 드래그로 이동 · 휠로 확대'
     const { min, max } = extent(heights)
     const anchored = project.settings.edits.some(e => e.kind === 'height')
@@ -149,20 +155,25 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
       !assisted && !anchored ? '등고선만으로 추정해 능선과 계곡이 뒤집힐 수 있습니다. 표고 자료와 비교하거나 기준 고도를 입력하세요.' : ''
     get('warning').textContent = warning
     get('warning').hidden = !warning
-    return { ...options(), layer, heights }
+    return { ...settings, contours: current !== 'review' && settings.contours, layer, heights }
   }
 
   function panel(next: Panel, tool?: 'tie') {
     if (current === 'editor') editor.stop()
     if (current === 'matching') matching.stop()
+    const reviewing = current === 'review'
+    if (reviewing) inspector.stop()
+    if (next === 'review') beforeReview = layer
     current = next
     const configuring = next === 'settings'
     get('editor').hidden = button('apply').hidden = next !== 'editor'
+    get('map-modes').hidden = next === 'review'
+    get('contour-review').hidden = button('close-review').hidden = next !== 'review'
     get('matching').hidden = button('cancel-matching').hidden = button('finish-matching').hidden = next !== 'matching'
     get('settings').hidden = button('edit').hidden = button('export').hidden = !configuring
     get('summary').setAttribute('aria-expanded', String(!configuring))
     root.querySelector('.scroll')!.scrollTop = 0
-    layer = configuring ? 'land' : 'flat'
+    layer = configuring ? (reviewing ? beforeReview : 'land') : 'flat'
     loading()
     if (next === 'editor') editor.start(project, { ...model, heights: display().heights }, tool)
     if (next === 'matching') {
@@ -173,8 +184,11 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
 
   function changePanel(next: Panel, tool?: 'tie') {
     panel(next, tool)
-    view.update(display())
-    renderMarks()
+    const state = display()
+    view.update(state)
+    if (next === 'review') {
+      inspector.start(model, state.heights, project.settings.interval, get('method').textContent!)
+    } else renderMarks()
   }
 
   function show(next: Workspace, reset: boolean) {
@@ -274,17 +288,19 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
   function start() {
     view = new ScanView(canvas, onView)
     editor = new Editor(root, view, renderMarks, message)
+    inspector = new ContourInspector(root, view, renderMarks, message)
     matching = new Matching(root, view, renderMarks, message)
     get('back').hidden = !config.onClose
-    get('back').onclick = () => config.onClose?.()
+    get('back').onclick = () => current === 'review' ? changePanel('settings') : config.onClose?.()
     get('use-map').onclick = () => apply(false)
     get('preview-leg').onclick = () => apply(true)
     let press: PointerEvent | undefined
     canvas.addEventListener('pointerdown', e => { press = e.isPrimary && e.button === 0 ? e : undefined })
     canvas.addEventListener('pointerup', e => {
-      if (!model || current !== 'settings' || !busy.hidden || !press || press.pointerId !== e.pointerId ||
+      if (!model || (current !== 'settings' && current !== 'review') || !busy.hidden || !press || press.pointerId !== e.pointerId ||
           Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 4) return
       const rect = canvas.getBoundingClientRect()
+      if (current === 'review') return inspector.pick(view.point(e.clientX - rect.left, e.clientY - rect.top), scale)
       const height = view.inspect(e.clientX - rect.left, e.clientY - rect.top)
       if (height !== undefined) message(get('range-label').textContent + ' ' + height.toFixed(1) + ' m')
     })
@@ -327,6 +343,8 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
       full.setAttribute('aria-label', full.title)
     })
     get('edit').onclick = () => changePanel('editor')
+    get('review').onclick = () => changePanel('review')
+    get('close-review').onclick = () => changePanel('settings')
     get('gps').onclick = () => changePanel('editor', 'tie')
     get('match').onclick = () => changePanel('matching')
     get('cancel-edit').onclick = get('cancel-matching').onclick = () => changePanel('settings')

@@ -59,6 +59,14 @@ export interface Model {
 
 export type Response = { progress: string } | { error: string } | { model: Model }
 
+export function mapped(model: Model, x: number, z: number) {
+  const { ground, cols, rows } = model
+  if (x < 0 || x >= cols - 1 || z < 0 || z >= rows - 1) return false
+  const u = Math.floor((x + .5) / (cols - 1) * ground.width)
+  const v = Math.floor((z + .5) / (rows - 1) * ground.height)
+  return ground.data[(v * ground.width + u) * 4 + 3] > 120
+}
+
 // Same diagonal as the rotated PlaneGeometry. Positive v points down the page (+Z).
 export function triangleAt(cols: number, rows: number, u: number, v: number) {
   const x = Math.min(1, Math.max(0, u)) * (cols - 1)
