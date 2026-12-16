@@ -31,6 +31,7 @@ function dispose(group: Group) {
 
 export class ScanView {
   private renderer: WebGLRenderer
+  private layout = new ResizeObserver(() => this.resize())
   private scene = new Scene()
   private camera = new OrthographicCamera(-1, 1, 1, -1, .1, 100000)
   private controls: OrbitControls
@@ -65,8 +66,20 @@ export class ScanView {
     const sun = new DirectionalLight(0xfff5dd, 2.5)
     sun.position.set(-.55, .85, .65)
     this.scene.add(new HemisphereLight(0xfffefa, 0x928d7f, 1.65), sun, this.body, this.flat)
-    new ResizeObserver(() => this.resize()).observe(canvas)
+    this.layout.observe(canvas)
     this.resize()
+  }
+
+  destroy() {
+    this.layout.disconnect()
+    cancelAnimationFrame(this.frame)
+    this.controls.dispose()
+    this.ground?.dispose()
+    this.original?.dispose()
+    this.highlight?.dispose()
+    dispose(this.flat)
+    dispose(this.body)
+    this.renderer.dispose()
   }
 
   private texture(canvas: HTMLCanvasElement) {

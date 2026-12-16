@@ -1,7 +1,25 @@
 import type { GeoTIFFImage } from 'geotiff'
-import type { Tie } from './model'
+import type { Tie } from './model.ts'
+import { worldAt, type Transform } from './registration.ts'
 
 class DemError extends Error {}
+
+export type GpsOrigin = { lat: number, lon: number }
+
+// WGS84 metres per degree in a tangent plane centred on the map.
+function unitsAt(latitude: number) {
+  const rad = Math.PI / 180
+  const e2 = 0.00669437999014
+  const w = 1 - e2 * Math.sin(latitude * rad) ** 2
+  const east = rad * 6378137 * Math.cos(latitude * rad) / Math.sqrt(w)
+  const south = -rad * 6378137 * (1 - e2) / w ** 1.5
+  return { east, south }
+}
+
+export function projectGps(origin: GpsOrigin, lat: number, lon: number) {
+  const { east, south } = unitsAt(origin.lat)
+  return { x: (lon - origin.lon) * east, z: (lat - origin.lat) * south }
+}
 
 // Fit one rotation and one scale in an east/south tangent plane, preserving
 // the handedness of scan coordinates (u right and v down).
@@ -13,12 +31,7 @@ export function fitScan(points: Tie[], aspect: number) {
   }
   const mean = (key: keyof Tie) => points.reduce((sum, p) => sum + p[key], 0) / points.length
   const u0 = mean('u'), v0 = mean('v'), lat0 = mean('lat'), lon0 = mean('lon')
-  // Metres per degree on WGS84 at the centre of the control points.
-  const rad = Math.PI / 180
-  const e2 = 0.00669437999014
-  const w = 1 - e2 * Math.sin(lat0 * rad) ** 2
-  const east = rad * 6378137 * Math.cos(lat0 * rad) / Math.sqrt(w)
-  const south = -rad * 6378137 * (1 - e2) / w ** 1.5
+  const { east, south } = unitsAt(lat0)
   let dot = 0, cross = 0, spread = 0
   for (const { u, v, lat, lon } of points) {
     const x = (u - u0) * aspect, z = v - v0
@@ -33,9 +46,13 @@ export function fitScan(points: Tie[], aspect: number) {
   if (Math.min(widthM, heightM) < 10 || Math.max(widthM, heightM) > 100_000) {
     throw new DemError('계산한 지도 크기가 범위를 벗어났습니다. 기준점 위치와 좌표를 확인하세요.')
   }
+  const transform: Transform = [
+    a * aspect, -b, -a * aspect * u0 + b * v0,
+    b * aspect, a, -b * aspect * u0 - a * v0,
+  ]
   function locate(u: number, v: number) {
-    const x = (u - u0) * aspect, z = v - v0
-    return { lon: lon0 + (a * x - b * z) / east, lat: lat0 + (b * x + a * z) / south }
+    const { x, z } = worldAt(transform, u, v)
+    return { lon: lon0 + x / east, lat: lat0 + z / south }
   }
   let squared = 0
   for (const point of points) {
@@ -46,7 +63,7 @@ export function fitScan(points: Tie[], aspect: number) {
   if (errorM > Math.max(20, .05 * Math.hypot(widthM, heightM))) {
     throw new DemError('기준점 오차가 큽니다. 위도와 경도가 각 지점에 맞는지 확인하세요.')
   }
-  return { locate, widthM, heightM, errorM }
+  return { locate, widthM, heightM, errorM, transform, origin: { lat: lat0, lon: lon0 } }
 }
 
 async function geoReference(image: GeoTIFFImage) {
@@ -141,13 +158,13 @@ export async function readDEM(image: GeoTIFFImage, fit: ReturnType<typeof fitSca
   return heights
 }
 
-export async function sampleDEM(file: File, points: Tie[], cols: number, rows: number, aspect: number) {
-  const fit = fitScan(points, aspect)
+export async function sampleDEM(file: File, fit: ReturnType<typeof fitScan>, cols: number, rows: number) {
   try {
-    const { fromBlob } = await import('geotiff')
-    const source = await fromBlob(file)
-    const heights = await readDEM(await source.getImage(), fit, cols, rows)
-    return { heights, widthM: fit.widthM, heightM: fit.heightM, errorM: fit.errorM }
+    const { fromBlob, fromArrayBuffer } = await import('geotiff')
+    // GeoTIFF's Blob reader uses FileReader, which is unavailable in Node.
+    const source = typeof FileReader === 'undefined'
+      ? await fromArrayBuffer(await file.arrayBuffer()) : await fromBlob(file)
+    return await readDEM(await source.getImage(), fit, cols, rows)
   } catch (error) {
     if (error instanceof DemError) throw error
     throw new DemError('표고 파일을 읽을 수 없습니다. GeoTIFF 형식과 압축 방식을 확인하세요.')

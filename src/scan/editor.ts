@@ -1,38 +1,50 @@
-import { root } from './page'
 import { createElement, X } from 'lucide'
 import { Cover } from './cover'
 import { fitScan } from './dem'
 import { heightAt, type Edit, type Model, type Point, type Settings } from './model'
 import type { ScanView } from './view'
+import type { Project } from './setup'
 
-const get = <T extends HTMLElement = HTMLElement>(id: string) => root.getElementById(id) as T
-const input = (id: string) => get<HTMLInputElement>(id)
 type Stroke = Extract<Edit, { kind: 'paint' }>
 const colors = ['#434451', '#f3fff6', '#94e383', '#239951', '#164e35', '#ffd644',
   '#f9e497', '#0a96e8', '#8d5736', '#83872f', '#533445', '#3c474a', '#67ad3b']
 
 export class Editor {
-  private canvas = get<HTMLCanvasElement>('scene')
-  private dialog = get<HTMLDialogElement>('point')
-  private tool = get<HTMLSelectElement>('tool')
-  private brush = get<HTMLSelectElement>('brush')
-  private radius = input('radius')
+  private canvas: HTMLCanvasElement
+  private dialog: HTMLDialogElement
+  private tool: HTMLSelectElement
+  private brush: HTMLSelectElement
+  private radius: HTMLInputElement
   private draft?: Settings
   private model?: Model
+  private aspect = 1
   private down?: PointerEvent
   private stroke?: Stroke
   private cursor?: Point
   private pending?: Point
 
-  constructor(private view: ScanView, private draw: () => void, private message: (s: string) => void) {
+  private get<T extends HTMLElement = HTMLElement>(id: string) {
+    return this.root.getElementById(id) as T
+  }
+
+  private input(id: string) {
+    return this.get<HTMLInputElement>(id)
+  }
+
+  constructor(private root: ShadowRoot, private view: ScanView, private draw: () => void, private message: (s: string) => void) {
+    this.canvas = this.get('scene')
+    this.dialog = this.get('point')
+    this.tool = this.get('tool')
+    this.brush = this.get('brush')
+    this.radius = this.input('radius')
     this.tool.onchange = () => this.selectTool()
     this.radius.oninput = () => this.brushSize()
-    get('undo').onclick = () => {
+    this.get('undo').onclick = () => {
       this.draft!.edits.pop()
       this.refresh()
     }
-    const file = input('dem')
-    get('choose-dem').onclick = () => file.click()
+    const file = this.input('dem')
+    this.get('choose-dem').onclick = () => file.click()
     file.onchange = () => {
       const selected = file.files?.[0]
       file.value = ''
@@ -40,9 +52,8 @@ export class Editor {
       this.draft.dem = selected
       this.refresh()
     }
-    get('remove-dem').onclick = () => {
+    this.get('remove-dem').onclick = () => {
       this.draft!.dem = undefined
-      this.draft!.edits = this.draft!.edits.filter(e => e.kind !== 'tie')
       this.refresh()
     }
     this.dialog.onclose = () => { this.pending = undefined; this.draw() }
@@ -50,8 +61,8 @@ export class Editor {
       event.preventDefault()
       const point = this.pending!
       const edit: Edit = this.tool.value === 'tie'
-        ? { kind: 'tie', point: { ...point, lat: input('lat').valueAsNumber, lon: input('lon').valueAsNumber } }
-        : { kind: 'height', point, meters: input('meters').valueAsNumber }
+        ? { kind: 'tie', point: { ...point, lat: this.input('lat').valueAsNumber, lon: this.input('lon').valueAsNumber } }
+        : { kind: 'height', point, meters: this.input('meters').valueAsNumber }
       this.draft!.edits.push(edit)
       this.dialog.close()
       this.refresh()
@@ -68,12 +79,12 @@ export class Editor {
     })
   }
 
-  start(settings: Settings, model: Model) {
+  start({ scan, settings }: Project, model: Model, tool: 'height' | 'tie' = 'height') {
+    this.aspect = scan.crop.width / scan.crop.height
     this.model = model
     this.draft = { ...settings, edits: settings.edits.slice() }
-    this.tool.value = 'height'
-    this.tool.querySelector<HTMLOptionElement>('[value=tie]')!.disabled = settings.sample
-    input('invert').checked = settings.invert
+    this.tool.value = tool
+    this.input('invert').checked = settings.invert
     this.brush.value = 'Forest'
     this.radius.min = String(Math.ceil(model.widthM / model.ground.width))
     this.radius.max = String(Math.max(Number(this.radius.min), Math.min(60, Math.floor(model.widthM / 5))))
@@ -90,8 +101,8 @@ export class Editor {
     this.canvas.style.cursor = ''
     this.dialog.close()
     this.cancelGesture()
-    get('history').replaceChildren()
-    get('dem-name').textContent = ''
+    this.get('history').replaceChildren()
+    this.get('dem-name').textContent = ''
   }
 
   result(): Settings | undefined {
@@ -100,40 +111,47 @@ export class Editor {
     const ties = edits.flatMap(edit => edit.kind === 'tie' ? [edit.point] : [])
     if (dem || ties.length) {
       try {
-        if (!dem) throw new Error('표고 파일을 선택하거나 표고 자료 연결을 해제하세요.')
-        fitScan(ties, this.model.ground.width / this.model.ground.height)
+        fitScan(ties, this.aspect)
       } catch (error) {
         this.tool.value = 'tie'
         this.selectTool()
-        get('summary').setAttribute('aria-expanded', 'true')
+        this.get('summary').setAttribute('aria-expanded', 'true')
         this.message((error as Error).message)
         return
       }
     }
-    return { ...this.draft, invert: input('invert').checked, edits: edits.slice() }
+    return { ...this.draft, invert: this.input('invert').checked, edits: edits.slice() }
   }
 
   private brushSize() {
     const r = this.radius
-    get('brush-value').textContent = r.value + ' m'
+    this.get('brush-value').textContent = r.value + ' m'
     const span = Number(r.max) - Number(r.min)
     r.style.setProperty('--pct', (span ? (r.valueAsNumber - Number(r.min)) * 100 / span : 100) + '%')
     this.draw()
   }
 
   private selectTool() {
-    for (const name of ['height', 'paint', 'tie']) get(name + '-tools').hidden = name !== this.tool.value
+    for (const name of ['height', 'paint', 'tie']) this.get(name + '-tools').hidden = name !== this.tool.value
     this.canvas.style.cursor = 'crosshair'
     this.cancelGesture()
   }
 
   private refresh() {
     const { edits, dem } = this.draft!
-    const count = edits.filter(edit => edit.kind === 'tie').length
-    get('dem-name').textContent = (dem?.name ?? '선택된 파일 없음') + ' · 기준점 ' + count + '개'
-    get<HTMLButtonElement>('remove-dem').disabled = !dem && !count
-    get<HTMLButtonElement>('undo').disabled = !edits.length
-    const history = get('history')
+    const points = edits.flatMap(edit => edit.kind === 'tie' ? [edit.point] : [])
+    const status = this.get('tie-status')
+    status.textContent = '기준점 ' + points.length + '개'
+    if (points.length >= 2) {
+      try {
+        const { errorM } = fitScan(points, this.aspect)
+        status.textContent += points.length === 2 ? ' · 정렬 가능' : ' · 정렬 오차 ' + errorM.toFixed(1) + ' m'
+      } catch (error) { status.textContent += ' · ' + (error as Error).message }
+    }
+    this.get('dem-name').textContent = dem?.name ?? ''
+    this.get('remove-dem').hidden = !dem
+    this.get<HTMLButtonElement>('undo').disabled = !edits.length
+    const history = this.get('history')
     history.replaceChildren()
     if (!edits.length) history.textContent = '아직 보정한 곳이 없습니다.'
     const labels = Array.from(this.brush.options)
@@ -164,7 +182,7 @@ export class Editor {
   }
 
   private begin(event: PointerEvent) {
-    if (!this.model || get('sidebar').inert) return
+    if (!this.model || this.get('sidebar').inert) return
     if (!event.isPrimary || this.down || event.button !== 0) {
       this.cancelGesture()
       return
@@ -234,13 +252,13 @@ export class Editor {
     }
     this.pending = point
     this.dialog.querySelector('h2')!.textContent = tie ? '기준점 위경도' : '기준 고도'
-    get('height-field').hidden = input('meters').disabled = tie
-    get('tie-fields').hidden = input('lat').disabled = input('lon').disabled = !tie
+    this.get('height-field').hidden = this.input('meters').disabled = tie
+    this.get('tie-fields').hidden = this.input('lat').disabled = this.input('lon').disabled = !tie
     const { heights, cols, rows } = this.model!
-    input('meters').value = heightAt(heights, cols, rows, point.u, point.v).toFixed(1)
-    input('lat').value = input('lon').value = ''
+    this.input('meters').value = heightAt(heights, cols, rows, point.u, point.v).toFixed(1)
+    this.input('lat').value = this.input('lon').value = ''
     this.dialog.showModal()
-    const field = input(tie ? 'lat' : 'meters')
+    const field = this.input(tie ? 'lat' : 'meters')
     field.focus()
     field.select()
     this.draw()

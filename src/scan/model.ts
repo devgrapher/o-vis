@@ -1,4 +1,4 @@
-import { pageAt, sampleTransform, worldAt, type Transform } from './registration.ts'
+import { worldAt, type Transform } from './registration.ts'
 
 export type Point = { u: number, v: number }
 export type Tie = Point & { lat: number, lon: number }
@@ -12,15 +12,33 @@ export interface Settings {
   heightM: number
   interval: number
   sensitivity: number
-  sample: boolean
   dem?: File
   edits: Edit[]
   invert: boolean
 }
 
+// Unpremultiplied RGBA bytes in row order. Accepts browser ImageData as well.
+export interface Raster {
+  width: number
+  height: number
+  data: Uint8ClampedArray<ArrayBuffer>
+}
+
+// North-up, centred at (0, 0). Width and height span the outer sample centres.
+export interface ElevationGrid {
+  data: Uint16Array | Float32Array
+  cols: number
+  rows: number
+  widthM: number
+  heightM: number
+  unitM: number
+}
+
 export interface Job extends Settings {
-  image: ImageData
-  raceGrid?: { transform: Transform, dem: Uint16Array }
+  image: Raster
+  aspect?: number
+  transform?: Transform
+  grid?: ElevationGrid
 }
 
 export interface Model {
@@ -32,7 +50,7 @@ export interface Model {
   scanHeights?: Float32Array
   residual?: number
   heights: Float32Array
-  ground: ImageData
+  ground: Raster
   contours: Uint8Array
   course: Uint8Array
   objects: Float32Array
@@ -63,34 +81,41 @@ export function extent(grid: Float32Array) {
   return { min, max }
 }
 
-export function raceDimensions([a, b, , d, e]: Transform) {
-  return { widthM: Math.hypot(a, d), heightM: Math.hypot(b, e) }
+export function raceDimensions(transform: Transform) {
+  const [a, b, , d, e] = transform
+  const widthM = Math.hypot(a, d), heightM = Math.hypot(b, e)
+  if (transform.length !== 6 || !transform.every(Number.isFinite) || Math.min(widthM, heightM) < 10 ||
+      Math.max(widthM, heightM) > 100_000 || a * e - b * d < .5 * widthM * heightM) {
+    throw new Error('지도 크기와 기준점의 위치를 확인하세요.')
+  }
+  return { widthM, heightM }
 }
 
-export function sampleRaceGrid(transform: Transform, dem: Uint16Array, cols: number, rows: number) {
-  if (dem.length !== 481 * 481) throw new Error('대회 표고 자료의 크기가 맞지 않습니다.')
-  // An affine page fits inside the 4.8 km square iff all four corners fit.
+export function validateGrid({ cols, rows, data, widthM, heightM, unitM }: ElevationGrid) {
+  if (![cols, rows].every(n => Number.isInteger(n) && n >= 2) || data.length !== cols * rows ||
+      ![widthM, heightM, unitM].every(n => Number.isFinite(n) && n > 0) || !data.every(Number.isFinite)) {
+    throw new Error('표고 자료의 크기와 고도값을 확인하세요.')
+  }
+}
+
+export function gridHeight(grid: ElevationGrid, x: number, z: number) {
+  return heightAt(grid.data, grid.cols, grid.rows, .5 + x / grid.widthM, .5 + z / grid.heightM) * grid.unitM
+}
+
+export function sampleRaceGrid(transform: Transform, grid: ElevationGrid, cols: number, rows: number) {
+  validateGrid(grid)
+  // An affine page fits inside the grid iff all four corners fit.
   // Partial coverage would otherwise extend the last DEM sample into a plateau.
   for (const u of [0, 1]) for (const v of [0, 1]) {
     const { x, z } = worldAt(transform, u, v)
-    if (!(Math.abs(x) <= 2400 && Math.abs(z) <= 2400)) return undefined
+    if (Math.abs(x) > grid.widthM / 2 || Math.abs(z) > grid.heightM / 2) return undefined
   }
   const reference = new Float32Array(cols * rows)
   for (let i = 0; i < reference.length; i++) {
     const { x, z } = worldAt(transform, i % cols / (cols - 1), Math.floor(i / cols) / (rows - 1))
-    reference[i] = heightAt(dem, 481, 481, .5 + x / 4800, .5 + z / 4800) / 10
+    reference[i] = gridHeight(grid, x, z)
   }
   return reference
-}
-
-export function alignSample(mapToWorld: number[], data: Uint16Array, cols: number, rows: number) {
-  const transform = sampleTransform(mapToWorld)
-  const reference = sampleRaceGrid(transform, data, cols, rows)
-  if (!reference) throw new Error('도솔산 지도가 표고 자료 범위를 벗어났습니다.')
-  return {
-    reference, ...raceDimensions(transform),
-    toPage: (x: number, z: number) => pageAt(transform, x, z),
-  }
 }
 
 // Interpolate only the correction to the estimated surface. The original local

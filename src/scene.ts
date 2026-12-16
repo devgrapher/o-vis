@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  Scene, SRGBColorSpace, TextureLoader, WebGLRenderer,
+  Scene, SRGBColorSpace, Vector3, WebGLRenderer,
   AmbientLight, DirectionalLight, ConeGeometry, IcosahedronGeometry, InstancedMesh, Object3D, Group,
 } from 'three'
 import { Line2 } from 'three/addons/lines/Line2.js'
@@ -10,10 +10,12 @@ import { Director } from './camera'
 import { Race } from './race'
 import { Labels } from './labels'
 import { worldAt } from './scan/registration'
-import { replaySurface } from './scan/replay-surface'
+import type { Path, Surface } from './path'
 import { features } from './scan/terrain'
 import { mapCanvas } from './scan/texture'
-import { relativeHeights, selectedHeights, type ReplayMap } from './scan/workspace'
+import type { Place, ReplayMap } from './map'
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 
 function legMaterial(opacity: number) {
   return new LineMaterial({
@@ -39,7 +41,10 @@ export class TerrainView {
   private legs: Line2[] = []
   private normalLeg = legMaterial(.68)
   private activeLeg = legMaterial(1)
-  private route = new LineGeometry()
+  private route = new LineSegmentsGeometry()
+  private starts: number[] = []
+  private ends: number[] = []
+  private terrainAt!: (x: number, z: number) => number
   private lastPartial = -1
   private land = new MeshBasicMaterial()
   private forest = new Group()
@@ -48,13 +53,14 @@ export class TerrainView {
   private width = 1
   private height = 1
 
-  constructor(private race: Race, canvas: HTMLCanvasElement, seek: (time: number) => void) {
+  constructor(private race: Race | undefined, canvas: HTMLCanvasElement, seek: (time: number) => void,
+              private root: ShadowRoot, places: Place[]) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.director = new Director(race)
     this.scene.background = new Color(this.mist.color)
     this.scene.fog = this.mist
-    this.labels = new Labels(race, seek)
+    this.labels = new Labels(race, seek, root, places)
   }
 
   private texture(canvas: HTMLCanvasElement) {
@@ -64,8 +70,7 @@ export class TerrainView {
     return texture
   }
 
-  private addTrees(inside: (x: number, z: number) => boolean) {
-    const trees = this.race.trees
+  private addTrees(trees: Float32Array, inside: (x: number, z: number) => boolean) {
     const foliage = new MeshLambertMaterial({ flatShading: true })
     const trunks = new InstancedMesh(new CylinderGeometry(.42, .55, 1, 5),
       new MeshLambertMaterial({ color: 0x64553e }), trees.length / 4)
@@ -76,14 +81,14 @@ export class TerrainView {
     const tree = new Object3D()
     trunks.count = pines.count = crowns.count = 0
     for (let i = 0; i < trees.length; i += 4) {
-      const x = trees[i] / 10
-      const z = trees[i + 1] / 10
+      const x = trees[i]
+      const z = trees[i + 1]
       if (inside(x, z)) continue
-      const size = trees[i + 2] / 10
+      const size = trees[i + 2]
       const species = trees[i + 3]
       const pine = species < 4
       const mesh = pine ? pines : crowns
-      const ground = this.race.terrain(x, z)
+      const ground = this.terrainAt(x, z)
       tree.position.set(x, ground + size * .11, z)
       tree.scale.set(1, size * .5, 1)
       tree.updateMatrix()
@@ -99,20 +104,20 @@ export class TerrainView {
     this.forest.add(trunks, pines, crowns)
   }
 
-  async load(map: ReplayMap) {
-    this.land.map = await new TextureLoader().loadAsync('./data/terrain.webp')
-    this.land.map.colorSpace = SRGBColorSpace
-    this.land.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
+  load(map: ReplayMap, surface: Surface, path?: Path) {
     const light = new DirectionalLight(0xfffef9, 1.8)
     light.position.set(300, 600, -500)
     this.scene.add(new AmbientLight(0xffffff, 1.92), light, this.terrain, this.forest)
-    this.apply(map)
+    this.apply(map, surface, path)
     // A screen-width casing keeps the route readable over woodland and print.
-    this.outline = this.line(0xfffdf6, 1)
-    this.trail = this.line(0xff501d, 2)
+    if (this.race) {
+      this.outline = this.line(0xfffdf6, 1)
+      this.trail = this.line(0xff501d, 2)
+    }
   }
 
   private clearMap() {
+    this.land.map?.dispose()
     this.ground?.dispose()
     this.paper?.dispose()
     for (const leg of this.legs) {
@@ -136,10 +141,23 @@ export class TerrainView {
     this.forest.clear()
   }
 
-  apply(map: ReplayMap) {
+  apply(map: ReplayMap, surface: Surface, path?: Path) {
     const { model, options, transform } = map
-    const surface = replaySurface(model, selectedHeights(model, options.source), transform,
-      this.race.heights, options.exaggeration, relativeHeights(map))
+    const { inside, terrain } = surface
+    const { race, director } = this
+    const frame: Vector3[] = []
+    if (race) {
+      for (const [x, z] of race.data.track) {
+        if (inside(x, z)) frame.push(new Vector3(x, terrain(x, z), z))
+      }
+    } else {
+      for (const u of [0, .5, 1]) for (const v of [0, .5, 1]) {
+        const { x, z } = worldAt(transform, u, v)
+        frame.push(new Vector3(x, terrain(x, z), z))
+      }
+    }
+    director.frame = frame
+    director.inside = inside
     const mesh = new BufferGeometry()
     mesh.setAttribute('position', new BufferAttribute(surface.positions, 3))
     mesh.setAttribute('uv', new BufferAttribute(surface.uv, 2))
@@ -155,7 +173,10 @@ export class TerrainView {
     const ground = mapCanvas(model, undefined, options.contours, options.course)
     const paper = mapCanvas(model, map.original, options.contours, false)
     this.clearMap()
-    this.race.terrain = surface.terrain
+    this.terrainAt = terrain
+    if (race) race.terrain = terrain
+    this.land.map = map.background ? this.texture(map.background) : null
+    this.land.needsUpdate = true
     this.ground = this.texture(ground)
     this.paper = this.texture(paper)
     this.terrain.add(new Mesh(mesh, this.land), sheet)
@@ -175,23 +196,26 @@ export class TerrainView {
       d / widthM, 0, e / heightM, f + (d + e) / 2,
       0, 0, 0, 1,
     )
-    if (options.trees) this.addTrees(surface.inside)
+    if (options.trees && map.trees) this.addTrees(map.trees, inside)
     cover.trees.visible = options.trees
     cover.landmarks.visible = options.landmarks
     placed.add(cover.trees, cover.landmarks)
     this.forest.add(placed)
 
-    for (let destination = 1; destination < this.race.data.controls.length; destination++) {
-      const geometry = new LineGeometry().setPositions(this.race.legVertices(destination))
-      const leg = new Line2(geometry, this.normalLeg)
-      leg.computeLineDistances()
-      this.legs.push(leg)
-      this.scene.add(leg)
-    }
+    if (race && path) {
+      const { controls } = race.data
+      for (let destination = 1; race.hasControls && destination < controls.length; destination++) {
+        const geometry = new LineGeometry().setPositions(race.legVertices(destination))
+        const leg = new Line2(geometry, this.normalLeg)
+        leg.computeLineDistances()
+        this.legs.push(leg)
+        this.scene.add(leg)
+      }
 
-    const vertices = this.race.data.track.slice(0, this.race.duration + 1)
-      .flatMap(([x, z]) => [x, this.race.terrain(x, z) + 2, z])
-    this.route.setPositions(vertices)
+      this.starts = path.starts
+      this.ends = path.ends
+      this.route.setPositions(path.vertices)
+    }
     this.showCourse(this.course)
   }
 
@@ -207,24 +231,31 @@ export class TerrainView {
     const material = new LineMaterial({
       color, depthTest: false, depthWrite: false, fog: false, transparent: true,
     })
-    const line = new Line2(this.route, material)
+    const line = new LineSegments2(this.route, material)
     line.renderOrder = order
     this.scene.add(line)
     return material
   }
 
   private showPath(time: number, preview: boolean) {
+    const race = this.race!
     const end = this.route.getAttribute('instanceEnd')
-    // Both strokes share the same end point so even the white rim stops at the runner.
     const setEnd = (index: number, t: number) => {
-      const { x, z } = this.race.at(t)
-      end.setXYZ(index, x, this.race.terrain(x, z) + 2, z)
+      const { x, z } = race.at(t)
+      end.setXYZ(index, x, this.terrainAt(x, z) + 2, z)
       end.needsUpdate = true
     }
-    if (this.lastPartial !== -1) setEnd(this.lastPartial, this.lastPartial + 1)
-    this.lastPartial = Number.isInteger(time) ? -1 : Math.floor(time)
-    if (this.lastPartial !== -1) setEnd(this.lastPartial, time)
-    this.route.instanceCount = preview ? this.race.duration : Math.ceil(time)
+    // Segment end times exclude missing samples, pauses and off-map sections.
+    if (this.lastPartial !== -1) setEnd(this.lastPartial, this.ends[this.lastPartial])
+    let lo = 0, hi = this.ends.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (this.ends[mid] <= time) lo = mid + 1
+      else hi = mid
+    }
+    this.lastPartial = !preview && lo < this.ends.length && time > this.starts[lo] ? lo : -1
+    if (this.lastPartial !== -1) setEnd(lo, time)
+    this.route.instanceCount = preview ? this.ends.length : lo + Number(this.lastPartial !== -1)
     this.trail.color.setHex(preview ? 0xff501d : 0x075444)
   }
 
@@ -234,20 +265,22 @@ export class TerrainView {
     this.height = canvas.clientHeight
     this.renderer.setSize(this.width, this.height, false)
     const compact = this.width <= 790 || this.height <= 590
-    const top = document.querySelector('header')!.getBoundingClientRect().bottom
-    const bottom = document.querySelector(compact ? '#dock' : '.player')!.getBoundingClientRect().top
-    const right = compact ? document.querySelector('aside')!.getBoundingClientRect().left : this.width
+    const origin = canvas.getBoundingClientRect()
+    const rect = (selector: string) => this.root.querySelector(selector)!.getBoundingClientRect()
+    const top = rect('header').bottom - origin.top
+    const bottom = rect('#dock').top - origin.top
+    const right = compact ? rect('aside').left - origin.left : this.width
     this.director.resize(this.width, this.height, top, bottom, right)
-    this.labels.resize(top, bottom, right)
+    this.labels.resize(top, bottom, right, this.terrainAt)
   }
 
   draw(time: number, dt: number, immediate: boolean, preview: boolean) {
     const pose = this.director.update(time, dt, immediate)
     this.mist.near = pose.range * .99
     this.mist.far = pose.range * 1.72
-    this.showPath(time, preview)
+    if (this.race) this.showPath(time, preview)
     const factor = (this.width < 650 ? .75 : 1) * (pose.range < 1150 ? 1.2 : 1)
-    const destination = this.race.nextControl(time)
+    const destination = this.race?.nextControl(time)
     this.normalLeg.linewidth = 2 * factor
     this.activeLeg.linewidth = 3.5 * factor
     // Move the dashes toward the next control even when it is beyond the camera frame.
@@ -257,13 +290,23 @@ export class TerrainView {
       leg.material = active ? this.activeLeg : this.normalLeg
       leg.renderOrder = active ? 0 : -1
     })
-    this.outline.linewidth = 7.4 * factor
-    this.trail.linewidth = 4.5 * factor
+    if (this.race) {
+      this.outline.linewidth = 7.4 * factor
+      this.trail.linewidth = 4.5 * factor
+    }
     this.renderer.render(this.scene, this.director.camera)
-    this.labels.draw(this.director.camera, this.width, this.height, time, pose.yaw, pose.range, this.course)
+    this.labels.draw(this.director.camera, this.width, this.height, time, pose.yaw, pose.range, this.course, this.director.inside)
   }
 
-  bindGestures(canvas: HTMLCanvasElement, change: () => void, getTime: () => number) {
+  destroy() {
+    this.clearMap()
+    for (const material of [this.overlay, this.land, this.trail, this.outline, this.activeLeg, this.normalLeg]) {
+      material?.dispose()
+    }
+    this.renderer.dispose()
+  }
+
+  bindGestures(canvas: HTMLCanvasElement, change: () => void, getTime: () => number, signal: AbortSignal) {
     const pointers = new Map<number, PointerEvent>()
     const distance = () => {
       const [a, b] = pointers.values()
@@ -287,6 +330,6 @@ export class TerrainView {
       event.preventDefault()
       this.director.magnify(Math.exp(event.deltaY * (event.ctrlKey ? .009 : .0015)), getTime())
       change()
-    }, { passive: false })
+    }, { passive: false, signal })
   }
 }

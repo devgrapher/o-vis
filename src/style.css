@@ -1,22 +1,14 @@
-@font-face {
-  font-family: Inter;
-  font-weight: 100 900;
-  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
-  font-display: swap;
-}
-@font-face {
-  font-family: Pretendard;
-  font-weight: 100 900;
-  src: url('pretendard/dist/web/variable/woff2/PretendardVariable.woff2') format('woff2');
-  font-display: swap;
-}
-
-:root {
-  font-family: Inter, Pretendard, sans-serif;
+:host { display: block; height: 100%; }
+:host([hidden]) { display: none; }
+#viewport { position: relative; height: 100%; container: replay / size; }
+#viewer {
+  font: 14px Inter, Pretendard, system-ui, sans-serif;
+  text-align: left;
+  direction: ltr;
   --ink: #162e28;
   --pine: #134e40;
   --orange: #ff5321;
-  --edge: clamp(18px, 2vw, 36px);
+  --edge: clamp(18px, 2cqw, 36px);
   --panel: rgb(255 255 252 / 95%);
   --panel-shadow: 0 4px 16px #203d3321, 0 1px 4px #1e322521;
   color: var(--ink);
@@ -27,7 +19,6 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; overflow: hidden; }
 button, input { font: inherit; -webkit-tap-highlight-color: transparent; }
 button {
   display: flex;
@@ -49,7 +40,6 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 button svg, .metrics svg { width: 19px; height: 19px; stroke-width: 2.1; }
 #viewer, #labels, #terrain { width: 100%; height: 100%; position: absolute; inset: 0; overflow: hidden; }
 #viewer { isolation: isolate; }
-#map-settings { position: fixed; inset: 0; z-index: 5; }
 #terrain { touch-action: none; cursor: grab; }
 #terrain:active { cursor: grabbing; }
 #viewer::after {
@@ -237,7 +227,7 @@ aside { top: 43%; right: var(--edge); transform: translateY(-50%); display: grid
 footer { display: flex; align-items: center; justify-content: center; gap: 5px; bottom: 0; right: 0; padding: 2px 8px; font-size: 10px; background: #ffffffe0; color: #4a5a50; border-radius: 7px 0 0; }
 footer a { color: inherit; text-decoration: none; }
 #info svg { width: 14px; height: 14px; }
-#status { position: absolute; inset: 40% auto auto 50%; transform: translate(-50%,-50%); padding: 16px 22px; font-size: 15px; z-index: 4; text-align: center; }
+#status { width: max-content; max-width: 88%; position: absolute; inset: 40% auto auto 50%; transform: translate(-50%,-50%); padding: 16px 22px; font-size: 15px; z-index: 4; text-align: center; }
 dialog { width: min(510px, 93%); padding: 30px; border-radius: 22px; color: var(--ink); border: 0; box-shadow: 0 12px 60px #152e2940; max-height: 85dvh; user-select: text; }
 dialog::backdrop { background: #0a221f6e; }
 dialog #close { float: right; width: 30px; height: 30px; margin: -5px -8px 0 5px; }
@@ -254,14 +244,14 @@ dialog small { display: block; font-size: 11px; }
   #prev:hover, #next:hover { color: #488a65; }
   footer a:hover { text-decoration: underline; }
 }
-@media (max-width: 930px) {
+@container replay (max-width: 930px) {
   .row { gap: 12px; }
   .metrics > span + span { padding-left: 13px; margin-left: 13px; }
   .transport { gap: 5px; }
   .player { padding-inline: 17px; }
 }
 
-@media (max-width: 1010px) {
+@container replay (max-width: 1010px) {
   header { gap: 7px; }
   .race-card { gap: 8px; padding-inline: 11px; }
   .standings { grid-template-columns: 65px 60px 65px; gap: 8px; padding: 5px 10px; border-radius: 14px; }
@@ -270,21 +260,20 @@ dialog small { display: block; font-size: 11px; }
   .place-rank b { font-size: 19px; }
   .layers button { padding-inline: 10px; }
 }
-@media (max-width: 890px) {
+@container replay (max-width: 890px) {
   .layers button svg, .logo { display: none; }
   .race-card strong { font-size: 16px; }
   header .square { width: 40px; }
 }
 
 /* Let the map tools occupy the space between the score and playback panels. */
-@media (max-width: 790px), (max-height: 590px) and (orientation: landscape) {
-  :root {
+@container replay (max-width: 790px) or ((max-height: 590px) and (orientation: landscape)) {
+  #viewer {
     --edge: 12px;
     --left: max(var(--edge), env(safe-area-inset-left));
     --right: max(var(--edge), env(safe-area-inset-right));
   }
   #viewer {
-    height: 100dvh;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
@@ -332,7 +321,7 @@ dialog small { display: block; font-size: 11px; }
 }
 
 /* The two rows share one background and participate in header height measurement. */
-@media (max-width: 710px) {
+@container replay (max-width: 710px) {
   header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -358,15 +347,15 @@ dialog small { display: block; font-size: 11px; }
   header .layers { background: #e9efeb; border-radius: 12px; }
   .layers button { height: 42px; border-radius: 10px; }
 }
-@media (max-width: 550px) {
+@container replay (max-width: 550px) {
   .layers button { display: grid; justify-items: center; align-content: center; gap: 2px; width: 56px; padding: 0; font-size: 11px; }
   .layers button svg { display: block; width: 17px; height: 17px; }
   .place { display: none; }
   .standings { gap: 6px; }
   .gap::after { height: 3px; }
 }
-@media (max-width: 410px) {
-  :root { --edge: 10px; }
+@container replay (max-width: 410px) {
+  #viewer { --edge: 10px; }
   header { padding-inline: 10px; column-gap: 8px; }
   .standings { gap: 4px; }
   .gap b { font-size: 15px; }
@@ -376,10 +365,10 @@ dialog small { display: block; font-size: 11px; }
   .time > span:first-of-type { display: none; }
   .time output { font-size: 16px; }
 }
-@media (max-width: 390px) and (orientation: portrait) {
+@container replay (max-width: 390px) and (orientation: portrait) {
   .logo { display: none; }
 }
-@media (max-width: 365px) {
+@container replay (max-width: 365px) {
   .layers button { width: 39px; font-size: 0; gap: 0; }
   .layers button svg { width: 20px; height: 20px; }
   .metrics svg:not(.lucide-arrow-right) { display: none; }
@@ -389,12 +378,12 @@ dialog small { display: block; font-size: 11px; }
   .summary { padding: 10px; }
   .summary strong { font-size: 15px; }
 }
-@media (max-height: 690px) {
+@container replay (max-height: 690px) {
   #runner-label { padding: 3px 8px; font-size: 12px; line-height: 16px; }
   .punch b { padding: 1px 5px; font-size: 12px; }
   .punch + .punch { margin-top: 2px; padding-top: 1px; }
 }
-@media (max-height: 690px) and (orientation: portrait) {
+@container replay (max-height: 690px) and (orientation: portrait) {
   header { padding-block: 6px; row-gap: 6px; }
   .race-card { padding-bottom: 5px; }
   .player { padding-block: 9px 6px; }
@@ -402,8 +391,8 @@ dialog small { display: block; font-size: 11px; }
   #chart { height: 50px; margin-top: 4px; }
   .map-row { margin-bottom: 5px; }
 }
-@media (max-height: 590px) and (orientation: landscape) {
-  :root { --edge: 8px; }
+@container replay (max-height: 590px) and (orientation: landscape) {
+  #viewer { --edge: 8px; }
   header { display: flex; align-items: center; gap: 6px; padding: 0; background: none; box-shadow: none; backdrop-filter: none; }
   header .glass { background: var(--panel); box-shadow: var(--panel-shadow); border-radius: 12px; }
   .logo, .subtitle, .scale, .layers button svg { display: none; }
@@ -434,33 +423,63 @@ dialog small { display: block; font-size: 11px; }
   #chart { height: 22px; margin-top: 2px; }
   #seek { left: 6px; width: calc(100% - 12px); }
 }
-@media (max-height: 590px) and (orientation: landscape) and (max-width: 740px) {
+@container replay (max-height: 590px) and (orientation: landscape) and (max-width: 740px) {
   .layers button { width: 40px; height: 38px; padding: 0; font-size: 0; gap: 0; }
   .layers button svg { display: block; width: 19px; height: 19px; }
   .time > span { display: none; }
 }
-@media (max-height: 590px) and (orientation: landscape) and (max-width: 665px) {
+@container replay (max-height: 590px) and (orientation: landscape) and (max-width: 665px) {
   .race-card small { display: none; }
   .standings { grid-template-columns: 50px 47px 50px; padding-inline: 5px; }
   .standings b { font-size: 14px; }
 }
-@media (max-height: 590px) and (orientation: landscape) and (max-width: 605px) {
+@container replay (max-height: 590px) and (orientation: landscape) and (max-width: 605px) {
   .metrics #leg { display: none; }
 }
-@media (max-height: 590px) and (orientation: landscape) and (max-width: 510px) {
+@container replay (max-height: 590px) and (orientation: landscape) and (max-width: 510px) {
   header .race-card { padding: 0; height: 36px; }
   .race-card .logo { display: grid; }
   .race-card > span:last-child, .metrics { display: none; }
   .standings { gap: 4px; }
 }
-@media (max-height: 590px) and (orientation: landscape) and (max-width: 410px) {
+@container replay (max-height: 590px) and (orientation: landscape) and (max-width: 410px) {
   header { gap: 3px; }
   .layers button { width: 30px; }
   .standings { grid-template-columns: 46px 44px 46px; gap: 2px; padding: 3px; }
   header .square { width: 32px; }
 }
-@media (max-height: 350px) {
+@container replay (max-height: 350px) {
   #labels { --control-size: 21px; }
   .control.finish { width: 23px; height: 23px; }
   .finish svg { width: 12px; height: 12px; }
 }
+
+#viewer:focus { outline: none; }
+#viewer:focus-visible { outline: 3px solid var(--pine); outline-offset: -3px; }
+.race-card, .race-card > span:last-child, strong, #title { min-width: 0; }
+#title, .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#add-origin, #choose-gpx { pointer-events: auto; padding: 12px 18px; color: var(--pine); }
+#credits { max-width: 88cqw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.metrics:has([hidden]) { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+@container replay (max-width: 710px) and ((min-height: 591px) or (orientation: portrait)) {
+  header:has(.standings[hidden]) .layers { grid-column: 1 / -1; justify-self: stretch; margin: 0; }
+  header:has(.standings[hidden]) .layers button { flex: 1; display: flex; font-size: 12px; height: 32px; gap: 6px; }
+}
+.metrics:has(#leg[hidden]) > span:nth-child(2) { border: none; margin-left: 0; padding-left: 0; }
+@container replay (max-width: 460px) {
+  .map-row:has(#choose-gpx:not([hidden])) .scale { display: none; }
+  #choose-gpx { padding: 10px 12px; font-size: 12px; }
+}
+@container replay (max-height: 590px) and (orientation: landscape) {
+  #choose-gpx { padding: 10px; font-size: 12px; }
+  #choose-gpx svg { display: none; }
+  header:has(.standings[hidden]) .layers button { width: auto; padding-inline: 10px; }
+  @container replay (max-width: 510px) {
+    header:has(.standings[hidden]) .layers button { width: 32px; padding: 0; }
+    #dock:has(#choose-gpx:not([hidden])) .metrics { display: none; }
+  }
+  .map-row { gap: 5px; }
+}
+
+#chart.timeline { max-height: 45px; }
+#status button { display: inline-flex; margin-left: 10px; vertical-align: middle; }

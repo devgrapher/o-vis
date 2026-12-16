@@ -1,13 +1,14 @@
-import { canvasFor } from './input'
 import type { Model } from './model'
 
 export function mapCanvas(model: Model, paper: HTMLCanvasElement | undefined, contours: boolean, course: boolean) {
   if (paper && !contours) return paper
   const { width, height } = model.ground
-  const canvas = canvasFor(width, height, 2048)
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
   const ctx = canvas.getContext('2d')!
   if (paper) ctx.drawImage(paper, 0, 0, width, height)
-  else ctx.putImageData(model.ground, 0, 0)
+  else ctx.putImageData(new ImageData(model.ground.data, width, height), 0, 0)
   if (!contours && !course) return canvas
   const image = ctx.getImageData(0, 0, width, height)
   const pixels = image.data

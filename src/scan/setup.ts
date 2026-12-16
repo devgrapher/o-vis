@@ -1,4 +1,6 @@
-import type { Settings } from './model'
+import type { ElevationGrid, Settings } from './model'
+import type { GpsOrigin } from './dem'
+import type { Transform } from './registration'
 import type { Scan } from './input'
 
 export interface Project {
@@ -6,14 +8,23 @@ export interface Project {
   factor: number
   ratio: number
   settings: Settings
+  transform?: Transform
+  origin?: GpsOrigin
+  grid?: ElevationGrid
+  attribution?: string
 }
 
-export function initial(scan: Scan, factor: number): Project {
+function printedDimensions(crop: Scan['crop'], factor: number, ratio: number, dpi: number) {
+  const metres = factor * ratio * .0254 / dpi
+  return { widthM: crop.width * metres, heightM: crop.height * metres }
+}
+
+export function initial(scan: Scan, factor: number, ratio = 10000): Project {
   return {
-    scan, factor, ratio: scan.sample ? 7500 : 10000,
+    scan, factor, ratio,
     settings: {
-      widthM: 1104, heightM: 2227, interval: 5, sensitivity: .5,
-      sample: scan.sample, edits: [], invert: false,
+      ...printedDimensions(scan.crop, factor, ratio, scan.dpi),
+      interval: 5, sensitivity: .5, edits: [], invert: false,
     },
   }
 }
@@ -36,15 +47,13 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
 
   function dimensions() {
     if (!current) return { widthM: 0, heightM: 0 }
-    const m = current.factor * ratio.valueAsNumber * .0254 / dpi.valueAsNumber
-    if (current.scan.sample) return { widthM: 1104, heightM: 2227 }
     if (registered && JSON.stringify(crop) === JSON.stringify(current.scan.crop)) return registered
-    return { widthM: crop.width * m, heightM: crop.height * m }
+    return printedDimensions(crop, current.factor, ratio.valueAsNumber, dpi.valueAsNumber)
   }
 
   function refresh() {
     if (!current) return
-    const { canvas, sample } = current.scan
+    const { canvas } = current.scan
     ctx.clearRect(0, 0, preview.width, preview.height)
     ctx.drawImage(canvas, 0, 0, preview.width, preview.height)
     const sx = preview.width / canvas.width, sy = preview.height / canvas.height
@@ -53,7 +62,7 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
     ctx.rect(0, 0, preview.width, preview.height)
     ctx.rect(crop.x * sx, crop.y * sy, crop.width * sx, crop.height * sy)
     ctx.fill('evenodd')
-    clear.hidden = sample || (canvas.width === crop.width && canvas.height === crop.height)
+    clear.hidden = canvas.width === crop.width && canvas.height === crop.height
     if (!clear.hidden) {
       ctx.strokeStyle = '#31f6ad'
       ctx.lineWidth = 3
@@ -75,7 +84,7 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
   }
 
   preview.onpointerdown = e => {
-    if (!current || current.scan.sample || !e.isPrimary) return
+    if (!current || !e.isPrimary) return
     preview.setPointerCapture(e.pointerId)
     start = point(e)
   }
@@ -107,39 +116,43 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
       return
     }
     const changed = JSON.stringify(crop) !== JSON.stringify(current.scan.crop)
-    const settings = { ...current.settings, interval: interval.valueAsNumber, sensitivity: sense.valueAsNumber / 100, widthM, heightM }
+    const settings = {
+      ...current.settings, interval: interval.valueAsNumber, sensitivity: sense.valueAsNumber / 100,
+      ...printedDimensions(crop, current.factor, ratio.valueAsNumber, dpi.valueAsNumber),
+    }
     if (changed) {
       settings.edits = []
       settings.dem = undefined
     }
     const scan = { ...current.scan, crop, name: title.value.trim(), dpi: dpi.valueAsNumber }
     dialog.close()
-    build({ scan, ratio: ratio.valueAsNumber, factor: current.factor, settings }, reset || changed)
+    const next = { ...current, scan, ratio: ratio.valueAsNumber, settings }
+    if (changed) {
+      delete next.transform
+      delete next.origin
+      delete next.grid
+    }
+    build(next, reset || changed)
   }
   dialog.onclose = () => { current = undefined }
   return (project: Project, fresh: boolean, dimensions?: { widthM: number, heightM: number }) => {
     current = project
     registered = dimensions
     reset = fresh
-    const { canvas, sample } = project.scan
+    const { canvas } = project.scan
     crop = project.scan.crop
     const scale = 680 / Math.max(canvas.width, canvas.height)
     preview.width = Math.round(canvas.width * scale)
     preview.height = Math.round(canvas.height * scale)
-    preview.style.cursor = sample ? 'default' : 'crosshair'
     title.value = project.scan.name
     ratio.value = String(project.ratio)
-    dpi.value = String(sample ? 518 : project.scan.dpi)
-    ratio.disabled = dpi.disabled = sample
+    dpi.value = String(project.scan.dpi)
     interval.value = String(project.settings.interval)
     sense.value = String(project.settings.sensitivity * 100)
     error.textContent = ''
-    form.querySelector<HTMLElement>('#load-sample')!.hidden = sample
-    form.querySelector('#crop-help')!.textContent = sample
-      ? '도솔산 지도는 기존 GPS 기록으로 크기와 위치를 맞췄습니다.'
-      : '드래그로 범례와 여백을 잘라내고 실제 축척과 DPI를 확인하세요.' +
-        (registered ? ' 연결된 지도는 기준점 사이 거리로 크기를 정합니다.' : '') +
-        (project.settings.edits.length || registered ? ' 영역을 바꾸면 보정과 연결이 초기화됩니다.' : '')
+    form.querySelector('#crop-help')!.textContent = '드래그로 범례와 여백을 잘라내고 실제 축척과 DPI를 확인하세요.' +
+      (registered ? ' 연결된 지도는 기준점 사이 거리로 크기를 정합니다.' : '') +
+      (project.settings.edits.length || registered ? ' 영역을 바꾸면 보정과 연결이 초기화됩니다.' : '')
     refresh()
     dialog.showModal()
   }

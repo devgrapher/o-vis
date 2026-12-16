@@ -3,7 +3,6 @@ export interface Scan {
   canvas: HTMLCanvasElement
   dpi: number
   crop: { x: number, y: number, width: number, height: number }
-  sample: boolean
 }
 
 function rasterScale(width: number, height: number, limit: number) {
@@ -72,7 +71,7 @@ async function raster(file: File) {
   }
 }
 
-export async function decode(file: File, sample = false) {
+export async function decode(file: File) {
   if (file.size > 100 * 1024 * 1024) throw new Error('100 MB 이내의 파일을 선택하세요.')
   if (!/\.(png|jpe?g|webp|pdf)$/i.test(file.name)) throw new Error('JPG, PNG, WebP 또는 PDF 파일을 선택하세요.')
   const result = await (/\.pdf$/i.test(file.name) ? pdf(file) : raster(file)).catch(() => {
@@ -81,8 +80,8 @@ export async function decode(file: File, sample = false) {
   const { canvas, dpi } = result
   if (Math.min(canvas.width, canvas.height) < 64) throw new Error('가로와 세로가 각각 64픽셀 이상인 지도를 선택하세요.')
   const scan: Scan = {
-    canvas, dpi, name: sample ? '도솔산' : file.name.replace(/\.[^.]+$/, ''),
-    crop: { x: 0, y: 0, width: canvas.width, height: canvas.height }, sample,
+    canvas, dpi, name: file.name.replace(/\.[^.]+$/, ''),
+    crop: { x: 0, y: 0, width: canvas.width, height: canvas.height },
   }
   return { scan, factor: 'factor' in result ? Number(result.factor) : 1 }
 }

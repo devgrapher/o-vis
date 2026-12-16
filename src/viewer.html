@@ -1,0 +1,118 @@
+<main id="viewer" tabindex="0" lang="ko">
+  <canvas id="terrain" aria-label="3D 지형과 이동 경로"></canvas>
+  <div id="labels">
+    <div id="runner"><span id="runner-label" role="status" aria-atomic="true">출발</span><i></i></div>
+  </div>
+  <header>
+    <button class="race-card glass" id="details" aria-label="대회 기록과 지도 정보" title="대회 기록과 지도 정보">
+      <span class="logo"><i data-lucide="mountain-snow"></i></span>
+      <span>
+        <strong><span id="title"></span><small></small></strong>
+        <span class="subtitle"></span>
+      </span>
+    </button>
+    <section class="standings glass" aria-label="종합 순위와 앞뒤 선수와의 시간 차">
+      <div id="ahead" class="gap">
+        <span>앞 선수 <span class="trend"></span></span>
+        <b>—</b>
+      </div>
+      <div class="place-rank"><span id="rank-label">종합 추정</span><b id="rank">—</b></div>
+      <div id="behind" class="gap">
+        <span>뒤 선수 <span class="trend"></span></span>
+        <b>—</b>
+      </div>
+    </section>
+    <div class="layers glass" role="group" aria-label="지도 선택">
+      <button id="land" aria-pressed="true" aria-label="입체 지형" title="입체 지형"><i data-lucide="mountain"></i>입체 지형</button>
+      <button id="map" aria-pressed="false" aria-label="대회 지도" title="대회 지도"><i data-lucide="map"></i>대회 지도</button>
+    </div>
+    <button id="open-settings" class="glass square" aria-label="지도 설정" title="지도 설정">
+      <i data-lucide="settings"></i>
+    </button>
+    <button id="fullscreen" class="glass square" aria-label="전체 화면" title="전체 화면">
+      <i data-lucide="maximize"></i>
+    </button>
+  </header>
+  <aside aria-label="시점 조정">
+    <button id="compass" class="glass" title="북쪽을 위로" aria-label="북쪽을 위로">
+      <span>N</span><i></i>
+    </button>
+    <div class="zoom glass">
+      <button id="plus" aria-label="확대" title="확대"><i data-lucide="plus"></i></button>
+      <button id="minus" aria-label="축소" title="축소"><i data-lucide="minus"></i></button>
+    </div>
+    <button id="reset" class="glass square" aria-label="전체 코스 보기" title="전체 코스 보기"><i data-lucide="scan"></i></button>
+  </aside>
+  <section id="dock" aria-label="경기 재생">
+    <div class="map-row">
+      <div class="scale"><span></span><div></div></div>
+      <button id="add-origin" class="glass" hidden><i data-lucide="map"></i>GPX용 기준점 설정</button>
+      <button id="choose-gpx" class="glass" hidden><i data-lucide="route"></i>GPX 불러오기</button>
+      <input id="gpx" type="file" accept=".gpx" hidden>
+      <div class="select glass" id="camera-picker">
+        <button aria-haspopup="true" aria-expanded="false"><i data-lucide="video"></i><span>자동 카메라</span><i data-lucide="chevron-down"></i></button>
+        <div hidden class="menu glass">
+          <button value="auto" aria-pressed="true">자동 카메라</button>
+          <button value="follow">주자 따라가기</button>
+          <button value="all">전체 코스</button>
+        </div>
+      </div>
+    </div>
+    <div class="player glass">
+      <div class="row">
+        <div class="transport">
+          <button id="prev" title="이전 지점" aria-label="이전 지점"><i data-lucide="skip-back"></i></button>
+          <button id="play" aria-label="재생" title="재생 (Space)" disabled><i data-lucide="play"></i></button>
+          <button id="next" title="다음 지점" aria-label="다음 지점"><i data-lucide="skip-forward"></i></button>
+        </div>
+        <div class="time"><output id="elapsed">00:00:00</output> <span>/</span> <span id="duration">00:00:00</span></div>
+        <div class="select" id="speed-picker">
+          <button aria-label="재생 속도" aria-haspopup="true" aria-expanded="false"><span>60×</span><i data-lucide="chevron-down"></i></button>
+          <div hidden class="menu glass">
+            <button value="1">1×</button>
+            <button value="10">10×</button>
+            <button value="30">30×</button>
+            <button value="60" aria-pressed="true">60×</button>
+            <button value="120">120×</button>
+          </div>
+        </div>
+        <div class="metrics">
+          <span id="leg"><i data-lucide="flag"></i><span>출발</span><i data-lucide="arrow-right"></i><span>1번</span></span>
+          <span title="이동 거리"><i data-lucide="route"></i><output id="distance">0.00</output> km</span>
+          <span title="현재 고도"><i data-lucide="mountain"></i><output id="altitude">—</output> m</span>
+        </div>
+      </div>
+      <div id="chart">
+        <canvas></canvas>
+        <input type="range" id="seek" aria-label="고도 그래프에서 재생 위치 선택" step="any" value="0" min="0">
+        <div id="hover" hidden></div>
+      </div>
+    </div>
+  </section>
+  <footer>
+    <button id="info" aria-label="지도 출처와 조작 방법"><i data-lucide="info"></i></button>
+    <span id="credits"></span>
+  </footer>
+  <div id="status" class="glass" role="status">지도를 불러오는 중…</div>
+  <dialog>
+    <button id="close" aria-label="닫기"><i data-lucide="x"></i></button>
+    <h1></h1>
+    <p id="event"></p>
+    <div class="summary">
+      <div>재생 시간<strong id="total-time"></strong></div>
+      <div>이동 거리<strong id="total-distance"></strong></div>
+      <div>누적 상승<strong id="total-ascent"></strong></div>
+    </div>
+    <p>드래그로 시점을 돌리고 휠이나 두 손가락으로 확대하세요. 대회 지도로 전환하면 나무와 건물이 사라지고 지도 기호가 보입니다.</p>
+    <p id="play-help">시작 화면에서 주황색 선은 전체 경로입니다. 재생 중에는 지나온 길만 녹색으로 표시합니다. 지도를 클릭하고 스페이스 바로 재생하거나 멈추고 방향키로 10초씩 이동하세요.</p>
+    <p id="leg-help">보라색 점선은 지점을 순서대로 연결합니다. 지도에서 번호를 누르면 해당 시각으로 이동합니다.</p>
+    <section id="rank-help">
+      <h2>순위와 시간 차</h2>
+      <p>지점에서는 구간 기록과 순위를 표시합니다. 비교 기록이 있으면 같은 구간을 일정한 속도로 이동했다고 가정하고 진행률에 따라 종합 순위를 추정합니다.</p>
+      <p>앞 선수와의 격차는 왼쪽, 뒤 선수와의 격차는 오른쪽에 표시합니다. 최근 20초 동안 격차가 좁혀지면 ↘, 벌어지면 ↗로 표시합니다.</p>
+    </section>
+    <h2>지도 정보</h2>
+    <p id="terrain-description"></p>
+    <small id="note"></small>
+  </dialog>
+</main>

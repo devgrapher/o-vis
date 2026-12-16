@@ -5,21 +5,68 @@
   "scripts": {
     "dev": "vite",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "build": "pnpm build:lib && pnpm build:demo",
+    "preview": "vite preview",
+    "build:lib": "vite build --mode library && tsc -p tsconfig.lib.json",
+    "build:demo": "tsc --noEmit && vite build",
+    "prepack": "pnpm build:lib",
+    "test:package": "pnpm build:lib && node --test tests/package.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.2",
     "geotiff": "^3.0.5",
     "lucide": "^1.92.0",
     "pdfjs-dist": "^6.5.438",
-    "pretendard": "^1.3.9",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@napi-rs/canvas": "1.2.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.3"
+    "vite": "^8.4.3",
+    "pretendard": "^1.3.9",
+    "@fontsource-variable/inter": "^5.3.2"
+  },
+  "version": "0.1.0",
+  "files": [
+    "dist/lib"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/lib/index.d.ts",
+      "import": "./dist/lib/index.js"
+    },
+    "./editor": {
+      "types": "./dist/lib/editor.d.ts",
+      "import": "./dist/lib/editor.js"
+    },
+    "./viewer": {
+      "types": "./dist/lib/viewer.d.ts",
+      "import": "./dist/lib/viewer.js"
+    },
+    "./builder": {
+      "types": "./dist/lib/builder.d.ts",
+      "import": "./dist/lib/builder.js"
+    },
+    "./map": {
+      "types": "./dist/lib/map.d.ts",
+      "import": "./dist/lib/map.js"
+    },
+    "./archive": {
+      "types": "./dist/lib/archive.d.ts",
+      "import": "./dist/lib/archive.js"
+    }
+  },
+  "peerDependencies": {
+    "react": "^18.2.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

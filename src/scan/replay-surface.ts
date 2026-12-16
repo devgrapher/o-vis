@@ -1,10 +1,9 @@
-import { heightAt, type Model } from './model.ts'
+import { extent, gridHeight, heightAt, raceDimensions, validateGrid, type ElevationGrid, type Model } from './model.ts'
 import { pageAt, worldAt, type Transform } from './registration.ts'
 
-// Preserve every sample of the scan. Beyond the page use 15 m cells to
-// cover the corners of the original race terrain even on a rotated map.
+// Preserve every sample of the scan. Coarsen the optional surround on large maps.
 function axis(samples: number, metres: number, corners: number[]) {
-  const step = 15 / metres
+  const step = Math.max(15 / metres, (Math.max(1, ...corners) - Math.min(0, ...corners)) / 540)
   const before = Math.ceil(-Math.min(0, ...corners) / step)
   const after = Math.ceil((Math.max(1, ...corners) - 1) / step)
   const size = before + samples + after
@@ -70,17 +69,20 @@ function blend(delta: Float32Array, horizontal: ReturnType<typeof axis>, vertica
   }
 }
 
-export function replaySurface(model: Model, heights: Float32Array, transform: Transform, dem: Uint16Array,
-                              exaggeration: number, relative: boolean) {
+export function replaySurface(model: Model, heights: Float32Array, transform: Transform, grid: ElevationGrid | undefined,
+                              exaggeration: number, relative: boolean, originHeightM?: number) {
   const { cols, rows, ground } = model
-  const [a, b, , d, e] = transform
-  const width = Math.hypot(a, d), depth = Math.hypot(b, e)
-  if (!transform.every(Number.isFinite) || Math.min(width, depth) < 10 || Math.max(width, depth) > 10_000 ||
-      a * e - b * d < .5 * width * depth) throw new Error('도솔산 지도와 기준점의 위치를 확인하세요.')
+  const { widthM: width, heightM: depth } = raceDimensions(transform)
+  if (grid) validateGrid(grid)
+  if (originHeightM === undefined) {
+    const { min, max } = extent(heights)
+    originHeightM = (min + max) / 2
+  }
   if (![cols, rows].every(n => Number.isInteger(n) && n >= 2 && n <= 1024) ||
-      heights.length !== cols * rows || dem.length !== 481 * 481 || !heights.every(Number.isFinite) ||
+      heights.length !== cols * rows || !heights.every(Number.isFinite) || !Number.isFinite(originHeightM) ||
       !Number.isFinite(exaggeration) || exaggeration <= 0) throw new Error('지형 격자와 고도값을 확인하세요.')
-  const corners = [-2400, 2400].flatMap(x => [-2400, 2400].map(z => pageAt(transform, x, z)))
+  const corners = grid ? [-.5, .5].flatMap(x => [-.5, .5].map(z =>
+    pageAt(transform, x * grid.widthM, z * grid.heightM))) : []
   const h = axis(cols, width, corners.map(p => p.u))
   const v = axis(rows, depth, corners.map(p => p.v))
   const count = h.size * v.size
@@ -100,12 +102,12 @@ export function replaySurface(model: Model, heights: Float32Array, transform: Tr
     }
   }
   const positions = new Float32Array(count * 3)
-  const uv = new Float32Array(count * 2)
   const mapUV = new Float32Array(count * 2)
+  const uv = grid ? new Float32Array(count * 2) : mapUV
   const indices = new Uint32Array((h.size - 1) * (v.size - 1) * 6)
-  const mapIndices = new Uint32Array((cols - 1) * (rows - 1) * 6)
+  const mapIndices = grid ? new Uint32Array((cols - 1) * (rows - 1) * 6) : undefined
   const y = new Float32Array(count)
-  const delta = new Float32Array(count).fill(NaN)
+  const delta = grid ? new Float32Array(count).fill(NaN) : undefined
   let face = 0, sum = 0, samples = 0
   for (let row = 0; row < v.size; row++) {
     const pageV = v.coordinate(row), r = row - v.before
@@ -115,18 +117,24 @@ export function replaySurface(model: Model, heights: Float32Array, transform: Tr
       const { x, z } = worldAt(transform, pageU, pageV)
       positions[3 * i] = x
       positions[3 * i + 2] = z
-      uv[2 * i] = .5 + x / 4800
-      uv[2 * i + 1] = .5 - z / 4800
       mapUV[2 * i] = pageU
       mapUV[2 * i + 1] = 1 - pageV
-      y[i] = heightAt(dem, 481, 481, .5 + x / 4800, .5 + z / 4800) / 10
-      const j = r * cols + c
-      if (r >= 0 && r < rows && c >= 0 && c < cols && fixed[j]) {
-        delta[i] = heights[j] - y[i]
-        if (Math.abs(x) <= 2400 && Math.abs(z) <= 2400) {
-          sum += delta[i]
-          samples++
+      if (grid && delta) {
+        uv[2 * i] = .5 + x / grid.widthM
+        uv[2 * i + 1] = .5 - z / grid.heightM
+        y[i] = gridHeight(grid, x, z)
+        const j = r * cols + c
+        if (r >= 0 && r < rows && c >= 0 && c < cols && fixed[j]) {
+          delta[i] = heights[j] - y[i]
+          if (Math.abs(x) <= grid.widthM / 2 && Math.abs(z) <= grid.heightM / 2) {
+            sum += delta[i]
+            samples++
+          }
         }
+      } else {
+        y[i] = heights[i]
+        if (!mapped[i]) continue
+        samples++
       }
       if (row < v.size - 1 && col < h.size - 1) {
         const below = i + h.size
@@ -139,19 +147,21 @@ export function replaySurface(model: Model, heights: Float32Array, transform: Tr
       }
     }
     // Clip opaque scans to the page so their edge colours cannot repeat outside.
-    if (r >= 0 && r < rows - 1) {
+    if (mapIndices && r >= 0 && r < rows - 1) {
       const start = (row * (h.size - 1) + h.before) * 6
       const length = (cols - 1) * 6
       mapIndices.set(indices.subarray(start, start + length), r * length)
     }
   }
-  if (!samples) throw new Error('복원한 지도가 도솔산 경기장과 겹치지 않습니다.')
-  if (relative) {
-    const offset = sum / samples
-    for (let i = 0; i < count; i++) delta[i] -= offset
+  if (!samples) throw new Error('표시할 지도 영역과 정렬 범위를 확인하세요.')
+  if (delta) {
+    if (relative) {
+      const offset = sum / samples
+      for (let i = 0; i < count; i++) delta[i] -= offset
+    }
+    blend(delta, h, v)
   }
-  blend(delta, h, v)
-  for (let i = 0; i < count; i++) positions[3 * i + 1] = y[i] = (y[i] + delta[i] - 60) * exaggeration
+  for (let i = 0; i < count; i++) positions[3 * i + 1] = y[i] = (y[i] + (delta?.[i] ?? 0) - originHeightM) * exaggeration
 
   function terrain(x: number, z: number) {
     const page = pageAt(transform, x, z)
@@ -164,5 +174,6 @@ export function replaySurface(model: Model, heights: Float32Array, transform: Tr
     const row = Math.max(0, Math.min(rows - 2, Math.floor(v * (rows - 1))))
     return !!mapped[row * cols + col]
   }
-  return { positions, uv, mapUV, indices, mapIndices, terrain, inside }
+  const faces = indices.subarray(0, face)
+  return { positions, uv, mapUV, indices: faces, mapIndices: mapIndices ?? faces, terrain, inside, originHeightM }
 }

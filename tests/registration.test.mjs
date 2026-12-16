@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { pageAt, registerScan, sampleTransform, worldAt } from '../src/scan/registration.ts'
+import { pageAt, registerScan, worldAt } from '../src/scan/registration.ts'
+import { sampleTransform } from '../demo/geometry.ts'
 
 const race = JSON.parse(readFileSync(new URL('../public/data/race.json', import.meta.url), 'utf8'))
 const match = (control, u, v) => ({ control, u, v })

@@ -1,0 +1,22 @@
+@import './fonts.css';
+
+body {
+  font: 14px Inter, Pretendard, system-ui, sans-serif;
+  background: #e7eee8;
+  color: #183f34;
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+[hidden] { display: none !important; }
+#editor, #replay { min-height: 0; grid-area: 1 / 1; }
+nav { grid-area: 2 / 1; background: #fff; border-top: 1px solid #d1ded7; display: flex; align-items: center; justify-content: center; padding-bottom: env(safe-area-inset-bottom); }
+nav a, nav button { color: inherit; font: inherit; font-weight: 600; border: none; background: none; padding: 13px 17px; text-decoration: none; cursor: pointer; white-space: nowrap; }
+nav :is(a, button):hover { background: #eff5f1; }
+nav #demo { color: #14634f; }
+#progress { position: absolute; z-index: 3; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: 15px 22px; border-radius: 12px; background: white; box-shadow: 0 3px 25px #1232; text-align: center; }
+@media (max-width: 560px) {
+  nav a, nav button { font-size: 12px; padding: 12px 6px; }
+  nav { flex-wrap: wrap; }
+}

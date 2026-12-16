@@ -1,5 +1,5 @@
 <header>
-  <button id="back" class="icon" aria-label="변경을 취소하고 경기 리플레이로 돌아가기" title="변경을 취소하고 경기 리플레이로 돌아가기"><i data-lucide="arrow-left"></i></button>
+  <button id="back" class="icon" aria-label="변경을 취소하고 돌아가기" title="변경을 취소하고 돌아가기"><i data-lucide="arrow-left"></i></button>
   <div class="brand">
     <svg width="37" height="37" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
       <rect x="1" y="1" width="38" height="38" rx="11" fill="#14634f" stroke="none"/>
@@ -14,15 +14,15 @@
   <h1>지도 설정</h1>
   <button id="help" class="icon" aria-label="사용 방법" title="사용 방법"><i data-lucide="circle-help"></i></button>
   <button id="upload" class="outline" aria-label="지도 불러오기" title="지도 불러오기"><i data-lucide="upload"></i><span>지도 불러오기</span></button>
-  <button id="use-map" class="primary"><i data-lucide="check"></i><span>리플레이에 적용</span></button>
+  <button id="use-map" class="primary"><i data-lucide="check"></i><span>지도 저장</span></button>
   <input aria-label="지도 파일 선택" id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" hidden />
 </header>
 <main>
   <aside id="sidebar" aria-label="지도 도구">
     <button id="summary" aria-expanded="false">
       <canvas id="thumb" width="144" height="144"></canvas>
-      <span><span class="map-name"><b id="map-name">도솔산</b><em id="sample">대회 지도</em></span>
-        <small id="map-scale">1 : 7,500 · 등고선 5 m</small>
+      <span><span class="map-name"><b id="map-name"></b></span>
+        <small id="map-scale"></small>
       </span>
       <i data-lucide="chevron-up"></i>
     </button>
@@ -37,6 +37,7 @@
           <div><dt id="range-label">추정 고도</dt><dd id="range">—</dd></div>
           <div><dt>높이 기준</dt><dd id="method">—</dd></div>
         </dl>
+        <button id="gps" class="outline" title="지도에서 기준점을 선택하고 위경도를 입력하세요"><i data-lucide="map"></i><span></span></button>
         <p id="warning" hidden></p>
         <div class="section-head"><h2>지형</h2></div>
         <label class="control" for="boost">높이 강조<output id="boost-value">1.5×</output></label>
@@ -61,7 +62,7 @@
           <p id="alignment"></p>
           <button id="match" class="outline"><i data-lucide="scan"></i>컨트롤 맞추기</button>
         </div>
-        <button id="preview-leg"><i data-lucide="footprints"></i>11 → 12번 구간부터 재생</button>
+        <button id="preview-leg" hidden><i data-lucide="footprints"></i><span></span></button>
       </section>
       <section id="matching" hidden></section>
       <section id="editor" hidden>
@@ -70,7 +71,7 @@
         <select id="tool">
           <option value="height">기준 고도 찍기</option>
           <option value="paint">식생과 지형지물 칠하기</option>
-          <option value="tie">표고 자료 연결</option>
+          <option value="tie">GPS 기준점 설정</option>
         </select>
         <div id="height-tools">
           <p>지도에서 표고점이나 등고선을 누르고 인쇄된 고도를 입력하세요. 입력값을 가장 먼저 적용합니다. 여러 곳을 찍으면 그 사이의 기울기도 조정됩니다.</p>
@@ -92,11 +93,13 @@
           <input type="range" id="radius" min="1" max="60" value="12">
         </div>
         <div id="tie-tools" hidden>
-          <p>지도를 포함하는 WGS84 위경도(EPSG:4326) 표고 GeoTIFF를 선택하세요. 북쪽이 위인 단일 밴드, 미터 단위를 지원합니다.</p>
+          <p>지도에서 멀리 떨어진 2~6곳을 누르고 WGS84 위도와 경도를 입력하세요. 세 곳부터 정렬 오차를 확인할 수 있습니다.</p>
+          <p id="tie-status" role="status"></p>
+          <h3>표고 자료 (선택)</h3>
+          <p>표고 자료 없이도 GPS 기록을 연결할 수 있습니다. 표고를 추가하려면 지도 전체를 포함하는 북향 단일 밴드 GeoTIFF(EPSG:4326, 미터)를 선택하세요.</p>
           <button id="choose-dem" class="outline"><i data-lucide="file-up"></i>표고 파일 선택</button>
           <input type="file" accept=".tif,.tiff" hidden id="dem">
           <p id="dem-name"></p>
-          <p>지도에서 멀리 떨어진 2~6곳을 누르고 위도와 경도를 입력하세요. 세 곳부터 정렬 오차를 확인할 수 있습니다.</p>
           <button id="remove-dem">표고 자료 연결 해제</button>
         </div>
         <div class="section-head"><h2>보정 내역</h2><button id="undo"><i data-lucide="undo-2"></i>실행 취소</button></div>
@@ -136,8 +139,15 @@
     </div>
     <div id="scale"></div>
     <div id="how"><i data-lucide="mouse"></i><span>드래그로 회전 · 우클릭 드래그로 이동 · 휠로 확대</span></div>
-    <button id="source">© 대한오리엔티어링연맹 · Copernicus DEM</button>
-    <div id="busy" class="glass" role="status"><i data-lucide="loader-circle"></i><span>예제 지도를 여는 중</span></div>
+    <button id="source"></button>
+    <div id="empty" hidden>
+      <i data-lucide="map"></i>
+      <h2>스캔한 지도를 3D로 복원하세요</h2>
+      <p>지도 파일을 여기에 놓거나 기기에서 선택하세요.</p>
+      <button id="choose" class="primary"><i data-lucide="upload"></i>지도 파일 선택</button>
+      <small>JPG · PNG · WebP · PDF 첫 페이지 · 최대 100 MB</small>
+    </div>
+    <div id="busy" class="glass" role="status"><i data-lucide="loader-circle"></i><span></span></div>
     <div id="message" role="alert" hidden></div>
   </div>
 </main>
@@ -161,7 +171,7 @@
     </div>
     <p id="crop-help">미리보기에서 드래그해 범례와 여백을 잘라낼 수 있습니다. 축척과 DPI가 실제 스캔과 맞는지 확인하세요.</p>
     <p id="setting-error" role="alert"></p>
-    <div class="bottom"><button type="button" id="load-sample">도솔산 예제 열기</button>
+    <div class="bottom">
       <button class="primary"><i data-lucide="box"></i>3D 복원</button></div>
   </form>
 </dialog>
@@ -178,15 +188,13 @@
 </dialog>
 <dialog id="guide">
   <div class="section-head"><h2>3D 지도 복원</h2><button class="icon" data-close aria-label="닫기"><i data-lucide="x"></i></button></div>
-  <p>JPG, PNG, WebP 또는 PDF 첫 페이지를 불러오거나 화면에 놓으세요. 도솔산 M21E와 같은 코스의 스캔은 컨트롤을 두 곳 이상 맞춘 뒤 리플레이에 적용하세요. 다른 코스의 지도도 3D로 살펴보고 GLB로 저장할 수 있습니다.</p>
-  <p>리플레이에 적용하면 현재 재생 위치로 돌아갑니다. 뒤로 가면 적용 전의 변경을 취소합니다. 스캔과 보정 자료는 이 탭에서만 처리하며 새로고침하면 사라집니다.</p>
+  <p>JPG, PNG, WebP 또는 PDF 첫 페이지를 불러오거나 화면에 놓으세요. 지도 영역을 선택한 다음 축척, DPI, 등고선 간격을 입력하고 3D 복원을 누르세요.</p>
+  <h3>GPS 기준점 설정</h3>
+  <p>나중에 GPX를 연결하려면 위도와 경도를 아는 지점을 두 곳 이상 선택하세요. 표고 자료는 선택 사항입니다. 보정 적용을 누르면 기준점에 맞춰 지도 크기를 다시 계산합니다.</p>
   <h3>높이와 방향</h3>
   <p>갈색 선의 간격으로 경사를 계산합니다. 표고 자료가 없으면 물이나 가장자리에서 시작해 안쪽으로 높아진다고 추정합니다. 능선과 계곡이 뒤집히면 직접 보정에서 높낮이를 뒤집거나 기준 고도를 추가하세요. 빨간 화살표는 원본의 위쪽을 가리킵니다. 지점을 누르면 높이 강조를 적용하기 전의 값을 확인할 수 있습니다.</p>
   <h3>식생과 코스</h3>
   <p>흰 숲, 녹색 식생과 노란 개활지를 구분해 나무와 덤불을 배치합니다. 길, 물, 건물, 바위와 보라색 코스는 색과 모양으로 추정하므로 가려지거나 잘못 분류될 수 있습니다. 지도 입히기에서 원본 기호와 비교하세요.</p>
   <h3>조작과 저장</h3>
   <p>한 손가락으로 회전하고 두 손가락으로 이동하거나 확대하세요. GLB에는 현재 높이 강조와 3D 레이어가 적용됩니다. 식생과 건물을 보려면 GPU 인스턴싱을 지원하는 뷰어를 사용하세요.</p>
-  <h3>도솔산 예제</h3>
-  <p>대한오리엔티어링연맹 2026 산림청장배 M21E 지도 · 제작 이상복 외 · 코스 변길섭. 스캔의 등고선으로 높이 차를 계산하고, 공개 표고로 경사 방향과 누락 구간을 보완합니다. 지도에 인쇄된 고도 숫자는 직접 보정에서 입력하면 우선 적용됩니다.</p>
-  <small lang="en">Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA. All rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</small>
 </dialog>

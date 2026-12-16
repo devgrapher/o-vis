@@ -1,17 +1,10 @@
-import { cropped, decode } from './input.ts'
-import type { Race } from '../race'
+import { cropped } from './input.ts'
 import type { Job, Model, Response } from './model'
-import { registerScan, sampleTransform, type Match, type Transform } from './registration.ts'
-import { initial, type Project } from './setup.ts'
+import type { Match } from './registration'
+import type { Project } from './setup'
+import { createMap, type Options, type ReplayMap } from '../map.ts'
 
-export type Options = {
-  source: 'guided' | 'scan' | 'dem'
-  exaggeration: number
-  trees: boolean
-  landmarks: boolean
-  contours: boolean
-  course: boolean
-}
+export { defaults, selectedHeights, type Options } from '../map.ts'
 
 export type Workspace = {
   project: Project
@@ -21,50 +14,29 @@ export type Workspace = {
   options: Options
 }
 
-export type ReplayMap = Workspace & { transform: Transform }
-
-export const defaults: Options = {
-  source: 'guided', exaggeration: 1.5, trees: true, landmarks: true, contours: false, course: false,
+export function forReplay({ project, model, original, options }: Workspace): ReplayMap {
+  const { crop, name } = project.scan
+  const map = createMap(model, {
+    name, origin: project.origin, attribution: project.attribution, transform: project.transform,
+    edits: project.settings.edits, aspect: crop.width / crop.height, options,
+  })
+  return { ...map, original, grid: project.grid }
 }
 
-export function selectedHeights(model: Model, source: Options['source']) {
-  if (source === 'dem' && model.reference) return model.reference
-  if (source === 'scan' && model.scanHeights) return model.scanHeights
-  return model.heights
-}
-
-export function relativeHeights({ project, model, options }: Workspace) {
-  return (!model.reference || options.source === 'scan') &&
-    !project.settings.edits.some(edit => edit.kind === 'height')
-}
-
-function transformFor(project: Project, matches: Match[], race: Race['data']) {
-  const { width, height } = project.scan.crop
-  return project.scan.sample
-    ? sampleTransform(race.mapToWorld)
-    : registerScan(matches, race.controls, width / height).transform
-}
-
-export function forReplay(work: Workspace, race: Race['data']): ReplayMap {
-  return { ...work, transform: transformFor(work.project, work.matches, race) }
-}
-
-export async function sampleProject() {
-  const response = await fetch('./data/course.webp')
-  if (!response.ok) throw new Error('도솔산 대회 지도를 불러오지 못했습니다.')
-  const { scan, factor } = await decode(new File([await response.blob()], '도솔산.webp'), true)
-  return initial(scan, factor)
-}
-
-export async function reconstruct(project: Project, race: Race, matches: Match[],
-                                  progress: (label: string) => void, signal?: AbortSignal) {
-  progress('지도 색상을 분석하는 중…')
-  const { scan, settings } = project
-  const raceGrid = !settings.dem && (scan.sample || matches.length)
-    ? { transform: transformFor(project, matches, race.data), dem: race.heights } : undefined
+export function buildJob(project: Project): Job {
+  const { scan, settings, grid, transform } = project
   const preview = cropped(scan, 2048)
   const image = preview.getContext('2d')!.getImageData(0, 0, preview.width, preview.height)
-  const worker = new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module' })
+  return { ...settings, image, transform, grid, aspect: scan.crop.width / scan.crop.height }
+}
+
+export async function reconstruct(project: Project, progress: (label: string) => void = () => {}, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  progress('지도 색상을 분석하는 중…')
+  const { default: AnalysisWorker } = await import('./analysis.worker.ts?worker&inline')
+  signal?.throwIfAborted()
+  const job = buildJob(project)
+  const worker = new AnalysisWorker()
   let cancel: () => void
   const model = await new Promise<Model>((resolve, reject) => {
     cancel = () => reject(new DOMException('분석을 취소했습니다.', 'AbortError'))
@@ -75,11 +47,12 @@ export async function reconstruct(project: Project, race: Race, matches: Match[]
       else if ('error' in data) reject(new Error(data.error))
       else resolve(data.model)
     }
-    worker.postMessage({ ...settings, image, raceGrid } satisfies Job, [image.data.buffer])
+    worker.postMessage(job, [job.image.data.buffer])
   }).finally(() => {
     signal?.removeEventListener('abort', cancel)
     worker.terminate()
   })
+  const { scan } = project
   const original = scan.canvas.width === scan.crop.width && scan.canvas.height === scan.crop.height
     ? scan.canvas : cropped(scan, 6000)
   return { project, model, original }

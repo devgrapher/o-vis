@@ -2,11 +2,6 @@ export type Match = { u: number, v: number, control: number }
 // Top-left scan fractions (u, v) to race metres (east, south).
 export type Transform = [number, number, number, number, number, number]
 
-export function sampleTransform(mapToWorld: number[]): Transform {
-  const [a, b, c, d, e, f] = mapToWorld
-  return [a * 750, b * 1500, c, d * 750, e * 1500, f]
-}
-
 export function worldAt([a, b, c, d, e, f]: Transform, u: number, v: number) {
   return { x: a * u + b * v + c, z: d * u + e * v + f }
 }
@@ -58,8 +53,8 @@ export function registerScan(matches: Match[], controls: [number, number][], asp
     b * aspect, a, z0 - b * aspect * u0 - a * v0,
   ]
   const heightM = Math.hypot(a, b), widthM = heightM * aspect
-  if (!(Math.min(widthM, heightM) >= 10 && Math.max(widthM, heightM) <= 10_000)) {
-    throw new Error('계산한 지도 크기가 도솔산 코스와 맞지 않습니다. 기준점 번호와 위치를 확인하세요.')
+  if (!(Math.min(widthM, heightM) >= 10 && Math.max(widthM, heightM) <= 100_000)) {
+    throw new Error('계산한 지도 크기가 범위를 벗어났습니다. 기준점 번호와 위치를 확인하세요.')
   }
   const squared = points.reduce((sum, p) => {
     const { x, z } = worldAt(transform, p.u, p.v)

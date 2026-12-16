@@ -3,13 +3,12 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { Mesh, MeshBasicMaterial, OrthographicCamera, Raycaster, Vector3 } from 'three'
-import { adjustHeights, alignSample, extent, heightAt, paint, raceDimensions, sampleRaceGrid } from '../src/scan/model.ts'
-import { recoverElevation } from '../src/scan/elevation.ts'
-import { classifyCover, generateCover, Cover } from '../src/scan/cover.ts'
+import { adjustHeights, extent, heightAt, paint, raceDimensions, sampleRaceGrid } from '../src/scan/model.ts'
+import { buildTerrain, Cover } from '../src/builder.ts'
 import { features, surface } from '../src/scan/terrain.ts'
-import { sampleTransform } from '../src/scan/registration.ts'
+import { sampleGrid, sampleTransform } from '../demo/geometry.ts'
 import { replaySurface } from '../src/scan/replay-surface.ts'
-import { defaults, forReplay, relativeHeights, selectedHeights } from '../src/scan/workspace.ts'
+import { createMap, defaults, pageAt, selectedHeights } from '../src/map.ts'
 import { Director } from '../src/camera.ts'
 import { Race } from '../src/race.ts'
 
@@ -20,7 +19,7 @@ test('rotated manual registration samples east and south in metres on the local 
   const dem = Uint16Array.from({ length: 481 ** 2 }, (_, i) => 1000 + i % 481 + 10 * Math.floor(i / 481))
   const transform = [0, -100, 30, 200, 0, -100]
   assert.deepEqual(raceDimensions(transform), { widthM: 200, heightM: 100 })
-  const reference = sampleRaceGrid(transform, dem, 3, 3)
+  const reference = sampleRaceGrid(transform, sampleGrid(dem), 3, 3)
   close(reference[0], 354.3)
   close(reference[2], 374.3)
   close(reference[4], 363.8)
@@ -28,13 +27,13 @@ test('rotated manual registration samples east and south in metres on the local 
 })
 
 test('race DEM includes the exact boundary but skips pages with even one corner outside', () => {
-  const dem = new Uint16Array(481 ** 2).fill(800)
+  const dem = sampleGrid(new Uint16Array(481 ** 2).fill(800))
   const full = [4800, 0, -2400, 0, 4800, -2400]
   assert.deepEqual([...sampleRaceGrid(full, dem, 2, 2)], [80, 80, 80, 80])
   // Top left and bottom right fit, the top right corner exceeds the eastern edge.
   const partial = [100, -100, 2350, 100, 100, -100]
   assert.equal(sampleRaceGrid(partial, dem, 10, 10), undefined)
-  assert.throws(() => sampleRaceGrid(full, new Uint16Array(1), 2, 2), /크기/)
+  assert.throws(() => sampleRaceGrid(full, sampleGrid(new Uint16Array(1)), 2, 2), /크기/)
 })
 
 test('printed heights take precedence over the base and inversion at sub-grid locations', () => {
@@ -69,25 +68,29 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
   const scan = await loadImage('public/data/course.webp')
   const ctx = createCanvas(1024, 2048).getContext('2d')
   ctx.drawImage(scan, 0, 0, 1024, 2048)
-  const { data, width, height } = ctx.getImageData(0, 0, 1024, 2048)
+  const image = ctx.getImageData(0, 0, 1024, 2048)
   const race = JSON.parse(readFileSync('public/data/race.json', 'utf8'))
   const file = readFileSync('public/data/height.bin')
   const raw = new Uint16Array(file.buffer, file.byteOffset, file.byteLength / 2)
-  const cols = 222, rows = 446
-  const { reference, widthM, heightM, toPage } = alignSample(race.mapToWorld, raw, cols, rows)
+  const transform = sampleTransform(race.mapToWorld)
+  const dem = sampleGrid(raw)
+  const toPage = (x, z) => pageAt(transform, x, z)
+  const model = await buildTerrain({
+    image, transform, grid: dem, ...raceDimensions(transform), interval: 5, sensitivity: .5, edits: [], invert: false,
+  })
+  const { reference, widthM, heightM, cols, rows, heights, scanHeights, coverage, objects } = model
+  assert.equal(cols, 222)
+  assert.equal(rows, 446)
   close(widthM, 1104, 1)
   close(heightM, 2227, 1)
   close(heightAt(reference, cols, rows, .2, .34), 197, 2)
   close(heightAt(reference, cols, rows, .75, .9), 61, 2)
-  const { heights, scanHeights, coverage } = recoverElevation(data, width, height, cols, rows, 5, .5, reference)
   assert.ok(coverage > .04 && coverage < .3)
   assert.ok(heights.every(Number.isFinite))
   assert.ok(scanHeights.every(Number.isFinite))
   const { min, max } = extent(heights)
   assert.ok(max - min > 80 && max - min < 350)
   assert.ok(extent(scanHeights).max > 60)
-  const { ground, objects } = generateCover(classifyCover(data, width, height), width, height, widthM, heightM)
-  const model = { widthM, heightM, cols, rows, ground: { data: ground, width, height }, objects, reference, heights, scanHeights }
   const { grid, y } = surface(model, heights, 1.5)
   const { trees, landmarks } = features(model, y)
   const count = (group) => group.children.reduce((sum, item) => sum + item.count, 0)
@@ -114,7 +117,6 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
   t.diagnostic(`Scan ink ${(coverage * 100).toFixed(2)}%, scan-only range ${extent(scanHeights).max.toFixed(1)} m, guided ${min.toFixed(1)}–${max.toFixed(1)} m, ${grid.index.count / 3} triangles, ${objects.length / 6} objects`)
 
   await t.test('the full replay follows the selected scan at every timed GPS sample and course symbol', () => {
-    const transform = sampleTransform(race.mapToWorld)
     const route = race.track.slice(0, race.splits.at(-1) + 1)
     assert.equal(route.length, 4207)
     assert.equal(race.controls.length, 17)
@@ -133,7 +135,7 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
     }
     for (const selected of [heights, scanHeights]) {
       const relative = selected === scanHeights
-      const replay = replaySurface(model, selected, transform, raw, 1.5, relative)
+      const replay = replaySurface(model, selected, transform, dem, 1.5, relative, 60)
       let datum, maxChange = 0
       for (const [x, z] of [...route, ...race.controls]) {
         assert.ok(replay.inside(x, z), `Outside the scan at ${x}, ${z}`)
@@ -150,13 +152,12 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
 
   await t.test('replay camera frames the course and follows the runner after changing the surface', () => {
     const results = JSON.parse(readFileSync('public/data/standings.json', 'utf8'))
-    const event = new Race(race, raw, new Int16Array(), results.controls)
+    const event = new Race(race, results.controls)
     const director = new Director(event)
     const time = event.data.splits[11]
     const recorded = event.at(time)
     const rank = event.standingAt(time)
-    const project = { scan: { sample: true, crop: { width, height } }, settings: { edits: [] } }
-    const map = forReplay({ model, project, matches: [], options: defaults }, race)
+    const mapFor = (source, edits = []) => createMap(model, { name: '도솔산', transform, edits, options: { source } })
     assert.equal(event.nextControl(time), 12)
     assert.equal(defaults.source, 'guided')
     assert.equal(selectedHeights(model, defaults.source), heights)
@@ -164,10 +165,9 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
     assert.equal(selectedHeights(model, 'dem'), reference)
     const screen = (x, z) => new Vector3(x, event.terrain(x, z) + 2, z).project(director.camera)
     for (const source of ['guided', 'scan', 'dem']) {
-      map.options = { ...defaults, source }
-      const relative = relativeHeights(map)
-      assert.equal(relative, source === 'scan')
-      const surface = replaySurface(model, selectedHeights(model, source), map.transform, raw, 1.5, relative)
+      const map = mapFor(source)
+      assert.equal(map.relative, source === 'scan')
+      const surface = replaySurface(model, selectedHeights(model, source), map.transform, dem, 1.5, map.relative, 60)
       event.terrain = surface.terrain
       assert.deepEqual(event.at(time), recorded)
       assert.deepEqual(event.standingAt(time), rank)
@@ -195,8 +195,6 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
         inFrame(recorded.x, recorded.z)
       }
     }
-    map.options = { ...defaults, source: 'scan' }
-    project.settings.edits.push({ kind: 'height', meters: 137, point: { u, v } })
-    assert.equal(relativeHeights(map), false)
+    assert.equal(mapFor('scan', [{ kind: 'height', meters: 137, point: { u, v } }]).relative, false)
   })
 })

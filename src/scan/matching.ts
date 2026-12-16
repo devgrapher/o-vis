@@ -2,10 +2,6 @@ import { createElement, Undo2, X } from 'lucide'
 import { pageAt, registerScan, type Match } from './registration'
 import type { ScanView } from './view'
 
-function name(control: number) {
-  return control === 0 ? '출발' : control === 16 ? '도착' : control + '번'
-}
-
 function inside({ u, v }: { u: number, v: number }) {
   return u >= 0 && u <= 1 && v >= 0 && v <= 1
 }
@@ -30,8 +26,8 @@ export class Matching {
     const canvas = this.canvas = root.querySelector<HTMLCanvasElement>('#scene')!
     const section = this.section = root.querySelector<HTMLElement>('#matching')!
     section.innerHTML = `
-      <div class="section-head"><h2>도솔산 코스 맞추기</h2><button type="button">되돌리기</button></div>
-      <p>같은 도솔산 M21E 코스를 스캔한 지도에서만 사용하세요. 서로 멀리 떨어진 지점을 두 곳 이상 지정하세요.</p>
+      <div class="section-head"><h2>코스 맞추기</h2><button type="button">되돌리기</button></div>
+      <p>현재 코스와 같은 지도에서 서로 멀리 떨어진 지점을 두 곳 이상 지정하세요.</p>
       <div class="match-prompt" aria-live="polite"></div>
       <div class="match-controls" role="group" aria-label="지도에 찍을 컨트롤"></div>
       <div class="match-count"></div>
@@ -74,6 +70,10 @@ export class Matching {
     }, true)
   }
 
+  private name(control: number) {
+    return control === 0 ? '출발' : control === this.controls.length - 1 ? '도착' : control + '번'
+  }
+
   private moved(e: PointerEvent) {
     const start = this.press!
     return e.pointerId !== start.pointerId || Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 5
@@ -82,14 +82,14 @@ export class Matching {
   start(controls: [number, number][], matches: Match[], aspect: number) {
     this.controls = controls
     this.aspect = aspect
-    this.matches = matches.slice()
+    this.matches = matches.filter(match => controls[match.control])
     this.history = []
     this.preview.checked = true
     this.canvas.style.cursor = 'crosshair'
     this.buttons = controls.map((_, i) => {
       const button = document.createElement('button')
       button.type = 'button'
-      button.textContent = i === 0 || i === 16 ? name(i) : String(i)
+      button.textContent = i === 0 || i === this.controls.length - 1 ? this.name(i) : String(i)
       button.onclick = () => { this.selected = i; this.refresh() }
       return button
     })
@@ -117,9 +117,18 @@ export class Matching {
   }
 
   private advance() {
-    // These four points span the northern, southern and eastern parts of the course.
-    this.selected = [1, 15, 4, 0, ...this.controls.keys()].find(i =>
-      this.controls[i] && !this.matches.some(m => m.control === i)) ?? 1
+    // Suggest the control furthest from the nearest assigned point.
+    const assigned = this.matches.map(m => this.controls[m.control])
+    this.selected = this.controls.length > 2 ? 1 : 0
+    if (!assigned.length) return
+    let best = 0
+    this.controls.forEach(([x, z], i) => {
+      const distance = Math.min(...assigned.map(([a, b]) => Math.hypot(x - a, z - b)))
+      if (distance > best) {
+        best = distance
+        this.selected = i
+      }
+    })
   }
 
   private change(point?: Match) {
@@ -150,13 +159,13 @@ export class Matching {
     this.buttons.forEach((button, i) => {
       button.classList.toggle('placed', assigned.has(i))
       button.setAttribute('aria-pressed', String(i === this.selected))
-      button.setAttribute('aria-label', name(i) + (assigned.has(i) ? ' 위치 수정' : ' 위치 지정'))
+      button.setAttribute('aria-label', this.name(i) + (assigned.has(i) ? ' 위치 수정' : ' 위치 지정'))
     })
     this.undo.disabled = !this.history.length
     this.remove.disabled = !assigned.has(this.selected)
-    this.remove.title = name(this.selected) + ' 위치 삭제'
+    this.remove.title = this.name(this.selected) + ' 위치 삭제'
     this.remove.setAttribute('aria-label', this.remove.title)
-    const target = this.selected === 0 ? '출발 삼각형' : this.selected === 16 ? '도착 이중원' : name(this.selected) + ' 원'
+    const target = this.selected === 0 ? '출발 삼각형' : this.selected === this.controls.length - 1 ? '도착 이중원' : this.name(this.selected) + ' 원'
     this.section.querySelector('.match-prompt')!.textContent = target + '의 중심을 ' +
       (assigned.has(this.selected) ? '다시 누르면 수정됩니다.' : '누르세요.')
     this.section.querySelector('.match-count')!.textContent = '직접 지정 ' + n + '개' + (info ? ' · ' + info : '')
@@ -199,7 +208,7 @@ export class Matching {
     // Prefer labels above the point. Keep adjacent controls visible at low zoom.
     const labels: { x: number, y: number, w: number }[] = []
     for (const { x, y, control, predicted } of pins) {
-      const label = control === 0 || control === 16 ? name(control) : String(control)
+      const label = control === 0 || control === this.controls.length - 1 ? this.name(control) : String(control)
       const w = ctx.measureText(label).width + 10
       const position = [[x, y - 18], [x, y + 18], [x + w / 2 + 9, y], [x - w / 2 - 9, y]]
         .find(([u, v]) => !pins.some(p => Math.abs(p.x - u) < w / 2 + 6 && Math.abs(p.y - v) < 15) &&

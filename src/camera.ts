@@ -17,27 +17,34 @@ export class Director {
   mode: Mode = 'auto'
   private home!: Pose
   private current!: Pose
+  private lastTime?: number
   private rotation = 0
   private tilt = 0
   private zoom = 1
   private portrait = false
 
-  private race: Race
+  private race?: Race
+  frame: Vector3[] = []
+  inside = (_x: number, _z: number) => true
 
-  constructor(race: Race) {
+  constructor(race?: Race) {
     this.race = race
   }
 
   resize(width: number, height: number, top: number, bottom: number, rightEdge: number) {
-    const samples = this.race.data.track.filter((_, i) => i % 6 === 0)
-      .map(([x, z]) => new Vector3(x, this.race.terrain(x, z), z))
+    const race = this.race
+    const samples = this.frame.length ? this.frame : race!.data.track
+      .map(([x, z]) => new Vector3(x, race!.terrain(x, z), z))
     this.portrait = width < height * .92
     const viewport = Math.max(bottom - top, 1)
     const offsetX = (width - rightEdge) / 2
     this.camera.setViewOffset(width, height, offsetX, (height - bottom - top) / 2, width, height)
-    const yaw = this.portrait ? -7 * rad : 81 * rad
+    const min = samples[0].clone(), max = min.clone()
+    for (const p of samples) { min.min(p); max.max(p) }
+    const tall = max.z - min.z > (max.x - min.x) * 1.2
+    const yaw = tall && !this.portrait ? 81 * rad : -7 * rad
     const pitch = this.portrait ? 59 * rad : 43 * rad
-    const target = new Vector3(0, 135, 0)
+    const target = min.add(max).multiplyScalar(.5)
     const halfWidth = Math.max(1, Math.min(rightEdge / 2 - 20, width * (this.portrait ? .375 : .407)))
     const halfHeight = Math.max(1, Math.min(viewport / 2 - 18, viewport * (this.portrait ? .42 : .405)))
     const focal = height * .5 / Math.tan(this.camera.fov * rad * .5)
@@ -64,6 +71,9 @@ export class Director {
       target.addScaledVector(right, (minU + maxU) * .5)
       target.addScaledVector(up, (minV + maxV) * .5)
     }
+    range = Math.max(35, range)
+    this.camera.far = Math.max(14000, range * 3)
+    this.camera.updateProjectionMatrix()
     this.home = { target, yaw, pitch, range }
   }
 
@@ -71,22 +81,28 @@ export class Director {
     return new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
   }
 
-  private compose(time: number): Pose {
-    if (this.mode === 'all') return { ...this.home, target: this.home.target.clone() }
+  private compose(time: number, span = this.race?.continuousRange(time)): Pose {
+    const runner = this.race?.at(time)
+    if (!this.race?.timed || !runner || !span || time > span.end || !this.inside(runner.x, runner.z) || this.mode === 'all') {
+      return { ...this.home, target: this.home.target.clone() }
+    }
     const intro = clamp((time - 10) / 190, 0, 1)
     const amount = this.mode === 'follow' ? 1 : intro * intro * (3 - 2 * intro)
-    const nearest = Math.min(...this.race.data.splits.slice(1).map(t => Math.abs(t - time)))
+    const nearest = this.race.data.splits.reduce((d, t) => t ? Math.min(d, Math.abs(t - time)) : d, Infinity)
     const focus = Math.exp(-((nearest / 74) ** 2))
     // Average the centre over a short window. Heading changes over a much longer arc
     // so searching for a control or doubling back never whips the camera around.
     const target = new Vector3()
+    let count = 0
     for (let i = -4; i <= 6; i++) {
-      const { x, z } = this.race.at(time + i * 6)
+      const { x, z } = this.race.at(clamp(time + i * 6, span.start, span.end))
+      if (!this.inside(x, z)) continue
+      count++
       target.add(new Vector3(x, this.race.terrain(x, z), z))
     }
-    target.divideScalar(11)
-    const before = this.race.at(time - 110)
-    const after = this.race.at(time + 110)
+    target.divideScalar(count)
+    const before = this.race.at(Math.max(span.start, time - 110))
+    const after = this.race.at(Math.min(span.end, time + 110))
     const turn = clamp((after.z - before.z) * .0013, -.36, .36)
     const close = this.mode === 'follow'
     const range = close ? 460 : mix(1070, 595, focus)
@@ -99,14 +115,18 @@ export class Director {
   }
 
   update(time: number, dt: number, immediate: boolean) {
-    const pose = this.compose(time)
-    if (this.zoom < 1) {
+    const span = this.race?.continuousRange(time)
+    const pose = this.compose(time, span)
+    if (span && time <= span.end && this.lastTime !== undefined &&
+        (this.lastTime < span.start || this.lastTime > span.end)) immediate = true
+    this.lastTime = time
+    if (this.zoom < 1 && this.race?.timed && !this.race.inGap(time)) {
       const { x, z } = this.race.at(time)
-      pose.target.lerp(new Vector3(x, this.race.terrain(x, z), z), 1 - this.zoom ** 2)
+      if (this.inside(x, z)) pose.target.lerp(new Vector3(x, this.race.terrain(x, z), z), 1 - this.zoom ** 2)
     }
     pose.yaw += this.rotation
     pose.pitch = clamp(pose.pitch + this.tilt, 28 * rad, 86 * rad)
-    pose.range = clamp(pose.range * this.zoom, 170, this.home.range * 1.15)
+    pose.range = clamp(pose.range * this.zoom, Math.min(170, this.home.range / 10), this.home.range * 1.15)
     if (!this.current || immediate) this.current = { ...pose, target: pose.target.clone() }
     const current = this.current
     const ease = 1 - Math.exp(-dt * 8)
@@ -138,6 +158,6 @@ export class Director {
 
   magnify(factor: number, time: number) {
     const base = this.compose(time).range
-    this.zoom = clamp(this.zoom * factor, 170 / base, this.home.range * 1.15 / base)
+    this.zoom = clamp(this.zoom * factor, Math.min(170, this.home.range / 10) / base, this.home.range * 1.15 / base)
   }
 }
