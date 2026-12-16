@@ -121,7 +121,7 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
     const lines = traceContours(model.contours, image.width, image.height, 9).filter(line => line.length >= 40)
     const count = lines.reduce((sum, line) => sum + line.length, 0)
     assert.ok(count > 60_000, 'check coverage as well as height error')
-    for (const [grid, tolerance] of [[scanHeights, .6], [heights, 1]]) {
+    for (const [grid, tolerance] of [[scanHeights, .6], [heights, .5]]) {
       let squared = 0
       for (const line of lines) {
         const values = line.map(i => heightAt(grid, cols, rows,
@@ -141,8 +141,7 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
     for (const grid of [scanHeights, heights]) close(at(grid, 356), at(grid, 420), .5)
     const drop = grid => at(grid, 420) - at(grid, 610)
     assert.ok(drop(heights) > drop(reference) + 10)
-    close(drop(heights), 50, 7.5)
-    assert.ok(heights.every((h, i) => Math.abs(h - reference[i]) <= 10.001))
+    close(drop(heights), 50, 1)
 
     const punch = n => {
       const [x, z, altitude] = race.track[race.splits[n]]
@@ -152,14 +151,14 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
     close(punch(13) - punch(14), 0, 5)
   })
 
-  await t.test('the scan alone preserves the final climb into control 14', () => {
-    const at = time => {
+  await t.test('both contour modes preserve the final climb into control 14', () => {
+    const at = (grid, time) => {
       const [x, z] = race.track[time]
       const { u, v } = toPage(x, z)
-      return heightAt(scanHeights, cols, rows, u, v)
+      return heightAt(grid, cols, rows, u, v)
     }
     const end = race.splits[14]
-    close(at(end) - at(end - 24), 5, 2.5)
+    for (const grid of [scanHeights, heights]) close(at(grid, end) - at(grid, end - 24), 5, 2.5)
   })
 
   await t.test('the full replay follows the selected scan at every timed GPS sample and course symbol', () => {

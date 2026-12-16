@@ -141,9 +141,10 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     get('range-label').textContent = assisted || anchored ? '추정 고도' : '상대 높이'
     get('range').textContent = Math.round(min) + ' – ' + Math.round(max) + ' m'
     get('method').textContent = base ? '표고 자료 원본' : anchored ? '입력 고도 우선' :
-      !model.coverage ? assisted ? '표고 자료' : '등고선 없음' : assisted ? '표고 + 등고선' : '지도 등고선'
-    const warning = assisted && !base && project.settings.invert ?
-      '표고 자료의 높낮이가 뒤집혀 있습니다. 직접 보정에서 높낮이 뒤집기를 확인하세요.' :
+      !model.coverage ? assisted ? '평균 표고' : '등고선 없음' : assisted ? '등고선 기준 · 표고 참고' : '지도 등고선'
+    const warning = base ? '' : assisted && project.settings.invert ?
+      '복원한 지형의 높낮이가 뒤집혀 있습니다. 직접 보정에서 높낮이 뒤집기를 확인하세요.' :
+      !model.coverage && assisted && !anchored ? '등고선을 찾지 못해 평균 표고로 평평하게 표시합니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
       !model.coverage ? '갈색 등고선을 찾지 못했습니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
       !assisted && !anchored ? '등고선만으로 추정해 능선과 계곡이 뒤집힐 수 있습니다. 표고 자료와 비교하거나 기준 고도를 입력하세요.' : ''
     get('warning').textContent = warning

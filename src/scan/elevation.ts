@@ -1,5 +1,5 @@
-import { traceContours } from './contours.ts'
-import { contourSamples, levelContours } from './contour-height.ts'
+import { maxStrokeFor, traceContours } from './contours.ts'
+import { contourSamples, guidedContours, levelContours } from './contour-height.ts'
 
 // Pixel and grid indices both start at the top left. Heights and contour
 // intervals are metres. Vertical exaggeration belongs to the renderer.
@@ -7,7 +7,7 @@ function contourMask(pixels: Uint8ClampedArray, width: number, height: number, s
   const mask = new Uint8Array(width * height)
   const size = Math.max(width, height)
   const minSpan = Math.max(5, Math.round(size * .004))
-  const maxStroke = Math.max(4, Math.ceil(size * .004))
+  const maxStroke = maxStrokeFor(width, height)
   for (let i = 0; i < mask.length; i++) {
     const r = pixels[4 * i], g = pixels[4 * i + 1], b = pixels[4 * i + 2]
     // Keep the orange-brown ink, including diluted edges on printed green.
@@ -165,88 +165,43 @@ function relativeHeight(slope: Float32Array, cols: number, rows: number, source:
   return heights
 }
 
-// Fit a local correction to the DEM. Each edge with contour evidence asks
-// for the difference between the printed rise and the actual DEM rise.
-// A level edge has no direction. Never infer one from the scan's low point.
-function guidedHeight(dem: Float32Array, gx: Float32Array, gz: Float32Array,
-                      cols: number, rows: number, interval: number) {
-  const rhs = new Float32Array(dem.length)
-  function edge(i: number, j: number, field: Float32Array) {
-    const rise = dem[j] - dem[i]
-    const count = (field[i] + field[j]) / 2
-    if (!count || !rise) return
-    // Fade out sparse ink and slopes that disagree by more than a factor of two.
-    const printed = Math.sign(rise) * interval * count
-    const ratio = rise / printed
-    const weight = Math.min(1, count * 4, 2 * ratio, 2 / ratio)
-    const residual = weight * (printed - rise)
-    rhs[i] -= residual
-    rhs[j] += residual
-  }
-  const anchor = new Float32Array(dem.length)
-  for (let i = 0; i < dem.length; i++) {
-    if (i % cols < cols - 1) edge(i, i + 1, gx)
-    if (i < dem.length - cols) edge(i, i + cols, gz)
-    // A screened Poisson solve damps offsets over two cells on blank paper.
-    // Allow a longer slope on dense contours (one crossing per two cells).
-    const density = gx[i] ** 2 + gz[i] ** 2
-    const radius = 2 + 24 * Math.min(1, 4 * density)
-    anchor[i] = 1 / (radius * radius)
-  }
-
-  // Projected successive over-relaxation. Even badly registered ink can
-  // displace a sample by at most two contour intervals before manual edits.
-  const correction = new Float32Array(dem.length)
-  const limit = 2 * interval
-  for (let pass = 0; pass < 64; pass++) {
-    for (let i = 0; i < dem.length; i++) {
-      const x = i % cols
-      let sum = rhs[i], weight = anchor[i]
-      if (x) { sum += correction[i - 1]; weight++ }
-      if (x < cols - 1) { sum += correction[i + 1]; weight++ }
-      if (i >= cols) { sum += correction[i - cols]; weight++ }
-      if (i < dem.length - cols) { sum += correction[i + cols]; weight++ }
-      const next = correction[i] + 1.8 * (sum / weight - correction[i])
-      correction[i] = Math.max(-limit, Math.min(limit, next))
-    }
-  }
-  return dem.map((height, i) => height + correction[i])
-}
-
 export function recoverElevation(pixels: Uint8ClampedArray, width: number, height: number,
                                  cols: number, rows: number, interval: number, sensitivity: number,
                                  dem?: Float32Array) {
   const { contours, coverage, maxStroke } = contourMask(pixels, width, height, sensitivity)
-  if (!coverage) {
-    const flat = new Float32Array(cols * rows)
-    return { contours, coverage, heights: dem?.slice() ?? flat, scanHeights: flat }
+  // Without a cross-contour direction keep the scan's relief. Only the
+  // visible area sets the datum, so cropped margins cannot shift the map.
+  function withDatum(scan: Float32Array) {
+    if (!dem) return scan
+    let offset = 0, count = 0
+    for (let i = 0; i < scan.length; i++) {
+      const x = Math.round(i % cols * (width - 1) / (cols - 1))
+      const y = Math.round(Math.floor(i / cols) * (height - 1) / (rows - 1))
+      if (pixels[4 * (y * width + x) + 3] < 128) continue
+      offset += dem[i] - scan[i]
+      count++
+    }
+    return count ? scan.map(h => h + offset / count) : scan
   }
-  const gx = crossings(contours, width, height, cols, rows, maxStroke, false)
-  const gz = crossings(contours, width, height, cols, rows, maxStroke, true)
-  function smooth(raw: Float32Array, vertical: boolean, radius: number) {
-    const field = raw.slice()
+  if (!coverage) {
+    const scanHeights = new Float32Array(cols * rows)
+    return { contours, coverage, heights: withDatum(scanHeights), scanHeights }
+  }
+  // Smooth the contour density before integrating from a low point.
+  const radius = Math.max(1, Math.round(Math.max(cols, rows) * .006))
+  function smooth(vertical: boolean) {
+    const field = crossings(contours, width, height, cols, rows, maxStroke, vertical)
     blur(field, cols, rows, radius)
     bridge(field, cols, rows, vertical)
     blur(field, cols, rows, radius)
     return field
   }
-  // The scan-only comparison needs wider smoothing because it integrates
-  // all the way from a low point. Preserve short slopes for DEM refinement.
-  const radius = Math.max(1, Math.round(Math.max(cols, rows) * .006))
-  const sx = smooth(gx, false, radius), sz = smooth(gz, true, radius)
+  const sx = smooth(false), sz = smooth(true)
   const slope = sx.map((dx, i) => interval * Math.hypot(dx, sz[i]))
   const { source, blue } = lowPoint(pixels, contours, width, height, cols, rows)
   const lines = traceContours(contours, width, height, maxStroke)
   const samples = contourSamples(lines, blue, width, height, cols, rows)
   const scanHeights = levelContours(relativeHeight(slope, cols, rows, source), cols, interval, samples)
-  if (!dem) return { contours, coverage, heights: scanHeights, scanHeights }
-  if (dem.some(h => h !== dem[0])) {
-    const dx = radius === 1 ? sx : smooth(gx, false, 1)
-    const dz = radius === 1 ? sz : smooth(gz, true, 1)
-    const guided = guidedHeight(dem, dx, dz, cols, rows, interval)
-    return { contours, coverage, scanHeights, heights: levelContours(guided, cols, interval, samples, dem) }
-  }
-  // A flat DEM supplies a datum but no slope information.
-  const offset = dem[0] - scanHeights.reduce((sum, h) => sum + h, 0) / scanHeights.length
-  return { contours, coverage, scanHeights, heights: scanHeights.map(h => h + offset) }
+  const guided = dem && guidedContours(dem, scanHeights, cols, rows, interval, samples)
+  return { contours, coverage, scanHeights, heights: guided ?? withDatum(scanHeights) }
 }

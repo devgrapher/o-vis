@@ -45,11 +45,12 @@
         <div class="ticks"><span>1×</span><span>2×</span><span>3×</span></div>
         <div id="compare">
           <select id="elevation-source" aria-label="높이 계산 방식">
-            <option value="guided">표고 기반 · 등고선 보정</option>
+            <option value="guided">등고선 기준 · 표고 참고</option>
             <option value="scan">스캔만 사용</option>
             <option value="dem">비교용 표고 원본</option>
           </select>
         </div>
+        <button id="review" class="outline"><i data-lucide="spline"></i>등고선 검증</button>
         <div class="section-head"><h2>표시 레이어</h2></div>
         <div class="layers">
           <label class="control"><i data-lucide="trees"></i>나무와 덤불<input type="checkbox" id="trees" checked></label>
@@ -63,6 +64,43 @@
           <button id="match" class="outline"><i data-lucide="scan"></i>컨트롤 맞추기</button>
         </div>
         <button id="preview-leg" hidden><i data-lucide="footprints"></i><span></span></button>
+      </section>
+      <section id="contour-review" hidden>
+        <div class="section-head"><h2>등고선 검증</h2><span id="review-count"></span></div>
+        <p id="review-source"></p>
+        <p id="review-empty" hidden>추적할 수 있는 등고선이 없습니다. 지도 설정에서 등고선 감도를 조절해 보세요.</p>
+        <div id="review-data">
+          <div class="review-title"><b>선별 고도 편차</b><button id="review-all">전체 보기</button></div>
+          <div id="review-filters" role="group" aria-label="고도 편차별로 보기">
+            <button value="good">0.5 m 이하</button>
+            <button value="warn">0.5 m 초과 ~ 1 m</button>
+            <button value="bad">1 m 초과</button>
+            <button value="uncertain">경사 방향 불확실</button>
+          </div>
+          <p id="review-hint">각 선의 최고·최저 고도 차이입니다. 색상을 선택하면 해당 선만 표시합니다.</p>
+          <div class="review-nav">
+            <button id="review-prev" class="outline" aria-label="이전 등고선"><i data-lucide="arrow-left"></i></button>
+            <button id="review-next" class="primary"><span></span><i data-lucide="arrow-left"></i></button>
+          </div>
+          <div id="review-details" aria-live="polite">
+            <p id="review-prompt">지도에서 등고선을 누르면 고도와 이웃한 선의 높이 차이를 확인할 수 있습니다.</p>
+            <div id="review-selected" hidden>
+              <div class="review-title">
+                <b id="line-title"></b>
+                <button id="line-focus"><i data-lucide="scan"></i>선 확대</button>
+              </div>
+              <dl>
+                <div><dt>평균 고도</dt><dd id="line-mean"></dd></div>
+                <div><dt>최고 고도</dt><dd id="line-max"></dd></div>
+                <div><dt>최저 고도</dt><dd id="line-min"></dd></div>
+                <div><dt>고도 편차</dt><dd id="line-spread"></dd></div>
+                <div><dt>경사 방향</dt><dd id="line-direction"></dd></div>
+              </dl>
+              <div class="review-title"><b>이웃한 선과의 고도 차이</b></div>
+              <div id="line-neighbours"></div>
+            </div>
+          </div>
+        </div>
       </section>
       <section id="matching" hidden></section>
       <section id="editor" hidden>
@@ -115,16 +153,23 @@
       <button id="cancel-matching" class="outline" hidden>취소</button>
       <button id="finish-matching" class="primary" hidden>연결 완료</button>
       <button id="apply" class="primary" hidden>보정 적용</button>
+      <button id="close-review" class="outline" hidden><i data-lucide="arrow-left"></i>지도 설정으로</button>
     </div>
   </aside>
   <div id="stage">
     <canvas id="scene" aria-label="복원한 오리엔티어링 지형"></canvas>
     <canvas id="marks"></canvas>
-    <div class="modes glass" role="group" aria-label="보기 방식">
+    <div id="map-modes" class="modes glass" role="group" aria-label="보기 방식">
       <button value="land" aria-pressed="true"><i data-lucide="mountain"></i>3D 지형</button>
       <button value="paper" aria-pressed="false"><i data-lucide="layers"></i>지도 입히기</button>
       <button value="flat" aria-pressed="false"><i data-lucide="map"></i>원본</button>
     </div>
+    <div id="review-modes" class="modes glass" role="group" aria-label="등고선 검증 방식" hidden>
+      <button value="spread" aria-pressed="true"><i data-lucide="spline"></i>고도 편차</button>
+      <button value="reverse" aria-pressed="false"><i data-lucide="layers"></i>복원선 대조</button>
+      <button value="original" aria-pressed="false">원본</button>
+    </div>
+    <div id="review-legend" class="glass" hidden></div>
     <div id="tools">
       <button id="compass" class="glass" title="지도 상단을 위로 보기" aria-label="지도 상단을 위로 보기">
         <svg width="40" height="40" viewBox="0 0 40 40">
@@ -196,8 +241,11 @@
   <p>위도와 경도를 아는 지점을 두 곳 이상 선택하세요. 보정 적용을 누르면 지도 크기를 계산하고 해당 지역의 표고를 가져옵니다. 자동 표고를 끄거나 직접 GeoTIFF를 선택해 외부 요청 없이 작업할 수 있습니다.</p>
   <p>자동 표고는 AWS의 Mapzen Terrain Tiles를 사용합니다. <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" rel="noreferrer" target="_blank">지역별 표고 자료 출처</a></p>
   <h3>높이와 방향</h3>
-  <p>표고 자료로 기본 지형을 만들고 갈색 등고선의 간격으로 세부 경사를 보정합니다. 표고 자료가 없거나 모든 표고가 같으면 등고선만으로 지형을 추정해 능선과 계곡이 뒤집힐 수 있습니다. 직접 보정에서 높낮이를 뒤집거나 기준 고도를 추가하세요.</p>
+  <p>지도에서 갈색 등고선을 따라 같은 고도를 정하고, 입력한 등고선 간격에 맞춰 선 사이를 채웁니다. 표고 자료는 절대고도와 오르막·내리막 방향을 정할 때만 참고합니다.</p>
+  <p>표고 자료가 없거나 방향이 불분명하면 지도에서 경사 방향을 추정합니다. 능선과 계곡이 뒤집히면 직접 보정에서 높낮이를 뒤집거나 기준 고도를 추가하세요.</p>
   <p>빨간 화살표는 원본의 위쪽을 가리킵니다. 지점을 누르면 높이 강조를 적용하기 전의 값을 확인할 수 있습니다.</p>
+  <h3>등고선 검증</h3>
+  <p>지도 설정에서 등고선 검증을 열고, 색상별로 선을 골라 고도 편차가 큰 곳부터 확인하세요. 파란색은 경사 방향 판정이 불확실한 선입니다. 복원선 대조에서는 선택한 지형을 등고 간격마다 수평으로 잘라 얻은 선을 원본 위에 표시합니다. 선을 선택하면 해당 선의 평균 고도에 맞춰 비교합니다.</p>
   <h3>식생과 코스</h3>
   <p>흰 숲, 녹색 식생과 노란 개활지를 구분해 나무와 덤불을 배치합니다. 길, 물, 건물, 바위와 보라색 코스는 색과 모양으로 추정하므로 가려지거나 잘못 분류될 수 있습니다. 지도 입히기에서 원본 기호와 비교하세요.</p>
   <h3>조작과 저장</h3>

@@ -1,3 +1,7 @@
+export function maxStrokeFor(width: number, height: number) {
+  return Math.max(4, Math.ceil(Math.max(width, height) * .004))
+}
+
 // Topology-preserving thinning (Zhang–Suen). Work on a padded copy so that
 // strokes ending on the edge of the page have the same neighbours as the rest.
 function thin(mask: Uint8Array, width: number, height: number, maxStroke: number) {

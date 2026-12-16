@@ -35,8 +35,10 @@ test('course, clearings, black, blue, tiny marks, solid fills and transparent pi
   const result = recover(pixels)
   assert.equal(result.coverage, 0)
   assert.ok(result.heights.every(h => h === 0))
-  const dem = Float32Array.from(result.heights, (_, i) => 100 + i * .01)
-  assert.deepEqual(recover(pixels, { dem }).heights, dem)
+  const dem = Float32Array.from(result.heights, (_, i) => 100 + i % cols)
+  const { heights } = recover(pixels, { dem })
+  assert.ok(heights.every(h => h === heights[0]))
+  assert.ok(heights[0] > 100 && heights[0] < 150, 'exclude the transparent patch on the high side')
 })
 
 test('nested contours rise inward even when interrupted by printed course ink', () => {
@@ -97,6 +99,11 @@ test('a stream between adjacent contours makes both banks rise away from the wat
   assert.ok(Math.abs(at(147) - at(165)) < .3)
   assert.ok(Math.abs(at(129) - at(147) - 5) < .3)
   assert.ok(Math.abs(at(183) - at(165) - 5) < .3)
+
+  // Even a DEM too coarse to show the stream should keep its banks level.
+  const dem = Float32Array.from({ length: cols * rows }, (_, i) => 100 + i % cols)
+  const guided = recover(pixels, { dem }).heights
+  assert.ok(Math.abs(sample(guided, 147, 100) - sample(guided, 165, 100)) < .1)
 })
 
 test('a compatible DEM supplies the datum without tilting individual contours', () => {
@@ -110,7 +117,6 @@ test('a compatible DEM supplies the datum without tilting individual contours', 
     assert.ok(Math.max(...values) - Math.min(...values) < .1)
   }
   assert.deepEqual(dem, original)
-  assert.ok(heights.every((h, i) => Math.abs(h - dem[i]) <= 10.001))
 })
 
 test('open lines crossing the sheet count once each regardless of stroke width', () => {
@@ -148,36 +154,74 @@ test('sensitivity recovers faded lines without counting opaque paper', () => {
   assert.equal(recover(pixels, { sensitivity: 1 }).coverage, 1 / width)
 })
 
-test('the DEM retains its long slope and datum even when ten crossings suggest 50 m', () => {
+test('the DEM sets one datum and the direction, while the map sets every step', () => {
   const pixels = scan(x => x % 30 === 15 ? brown : undefined)
   const scanOnly = recover(pixels)
-  for (const rise of [15, 100, -15, -100]) {
-    const dem = Float32Array.from({ length: cols * rows }, (_, i) => 150 + rise * (i % cols) / (cols - 1))
+  const grid = (rise, base) => Float32Array.from({ length: cols * rows }, (_, i) =>
+    base + rise * (i % cols) / (cols - 1))
+  for (const direction of [1, -1]) {
+    const dem = grid(direction * 15, 150)
     const { heights, scanHeights } = recover(pixels, { dem })
+    const steep = recover(pixels, { dem: grid(direction * 100, 150) }).heights
+    const shifted = recover(pixels, { dem: grid(direction * 15, 273) }).heights
     assert.deepEqual(scanHeights, scanOnly.heights)
-    const corrected = heights[middle + cols - 1] - heights[middle]
-    assert.ok(Math.abs(corrected - rise) < 1, `DEM ${rise} m, corrected ${corrected} m`)
-    for (let x = 1; x < cols; x++) {
-      assert.ok((heights[middle + x] - heights[middle + x - 1]) * rise > 0)
+    for (let x = 15; x < 285; x += 30) {
+      const rise = sample(heights, x + 30, 120) - sample(heights, x, 120)
+      assert.ok(Math.abs(rise - direction * 5) < .02)
     }
-    assert.equal(dem[middle + cols - 1], 150 + rise)
-    const offset = heights.reduce((sum, h, i) => sum + h - dem[i], 0) / heights.length
-    assert.ok(Math.abs(offset) < .1)
+    const offset = steep[0] - heights[0]
+    assert.ok(steep.every((h, i) => Math.abs(h - heights[i] - offset) < .001))
+    assert.ok(shifted.every((h, i) => Math.abs(h - heights[i] - 123) < .001))
   }
 })
 
-test('dense lines refine a local slope according to the interval without moving distant ground', () => {
-  const pixels = scan(x => x > 60 && x < 152 && x % 9 === 4 ? brown : undefined)
-  const dem = Float32Array.from({ length: cols * rows }, (_, i) => 150 + .4 * (i % cols))
-  const original = dem.slice()
-  const rise = h => h[middle + 50] - h[middle + 20]
+test('a southward DEM descent lowers each horizontal contour by one interval', () => {
+  const pixels = scan((_, y) => y % 30 === 15 ? brown : undefined)
+  const dem = Float32Array.from({ length: cols * rows }, (_, i) => 150 - 1.5 * Math.floor(i / cols))
   const { heights } = recover(pixels, { dem })
-  const half = recover(pixels, { dem, interval: 2.5 }).heights
-  assert.ok(rise(heights) > rise(half) && rise(half) > rise(dem) + 1)
-  for (let x = 70; x < cols; x++) {
-    assert.ok(Math.abs(heights[middle + x] - dem[middle + x]) < .001)
+  for (let y = 15; y < 225; y += 30) {
+    assert.ok(Math.abs(sample(heights, 150, y) - sample(heights, 150, y + 30) - 5) < .02)
   }
-  assert.deepEqual(dem, original)
+})
+
+test('wide slopes interpolate between contours and ignore DEM bumps away from the ink', () => {
+  const pixels = scan(x => x === 90 || x === 210 ? brown : undefined)
+  const dem = Float32Array.from({ length: cols * rows }, (_, i) => 100 + i % cols)
+  const bump = dem.map((h, i) => h + (Math.abs(i % cols - 50) <= 8 ? 75 : 0))
+  for (const interval of [5, 2.5]) {
+    const { heights } = recover(pixels, { dem, interval })
+    assert.deepEqual(recover(pixels, { dem: bump, interval }).heights, heights)
+    const start = sample(heights, 90, 120)
+    for (let t = 1; t <= 4; t++) {
+      const rise = sample(heights, 90 + t * 30, 120) - start
+      assert.ok(Math.abs(rise - interval * t / 4) < .05)
+    }
+  }
+})
+
+test('flat DEM patches and gaps in the middle contour do not erase steps', () => {
+  const pixels = scan((x, y) => x % 30 === 15 && (x !== 45 || Math.abs(y - 120) >= 40) ? brown : undefined)
+  const dem = Float32Array.from({ length: cols * rows }, (_, i) => 100 + Math.min(i % cols, 20))
+  const { heights } = recover(pixels, { dem })
+  for (let x = 15; x < 285; x += 30) {
+    assert.ok(Math.abs(sample(heights, x + 30, 20) - sample(heights, x, 20) - 5) < .05)
+  }
+})
+
+test('nested contours can be a summit or a depression at the same printed interval', () => {
+  const pixels = scan((x, y) => {
+    const r = Math.hypot(x - 150, y - 120)
+    if (Math.abs(r - 90) < 1 || Math.abs(r - 50) < 1) return brown
+  })
+  for (const direction of [-1, 1]) {
+    const dem = Float32Array.from({ length: cols * rows },
+      (_, i) => 150 - direction * Math.hypot(i % cols - 50, Math.floor(i / cols) - 40))
+    const { heights } = recover(pixels, { dem })
+    const inner = sample(heights, 100, 120), outer = sample(heights, 60, 120)
+    assert.ok(Math.abs(inner - outer - direction * 5) < .1)
+    assert.ok(Math.abs(inner - sample(heights, 200, 120)) < .1)
+    assert.ok((heights[middle + 50] - inner) * direction > 0)
+  }
 })
 
 test('blue lettering can change the scan low point but cannot orient a DEM-backed ridge', () => {
@@ -190,12 +234,16 @@ test('blue lettering can change the scan low point but cannot orient a DEM-backe
   const b = recover(sheet(false), { dem })
   assert.notDeepEqual(a.scanHeights, b.scanHeights)
   assert.deepEqual(a.heights, b.heights)
-  assert.ok(a.heights[middle + 50] > dem[middle + 50])
-  assert.ok(a.heights.every((h, i) => Math.abs(h - dem[i]) <= 10))
+  const ridge = a.heights[middle + 50]
+  assert.ok(ridge - a.heights[middle + 10] > 40)
+  assert.ok(ridge - a.heights[middle + 90] > 40)
 })
 
-test('a DEM that is level across the ink does not borrow a direction from the scan', () => {
+test('a DEM sloping only along the ink supplies a datum without tilting the scan', () => {
   const dem = Float32Array.from({ length: cols * rows }, (_, i) => Math.floor(i / cols))
   const pixels = scan(x => x % 12 === 6 ? brown : undefined)
-  assert.deepEqual(recover(pixels, { dem }).heights, dem)
+  const { heights, scanHeights } = recover(pixels, { dem })
+  const offset = heights[0] - scanHeights[0]
+  assert.ok(heights.every((h, i) => Math.abs(h - scanHeights[i] - offset) < .001))
+  assert.ok(Math.abs(heights.reduce((sum, h) => sum + h, 0) / heights.length - 40) < .001)
 })
