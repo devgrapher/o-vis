@@ -31,7 +31,7 @@ export function initial(scan: Scan, factor: number, ratio = 10000): Project {
   }
 }
 
-export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean) => void) {
+export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean, track?: File) => void) {
   const dialog = root.querySelector<HTMLDialogElement>('#setup')!
   const form = dialog.querySelector('form')!
   const input = (id: string) => form.querySelector<HTMLInputElement>('#' + id)!
@@ -46,6 +46,23 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
   let crop: Scan['crop']
   let reset = true
   let start: { x: number, y: number } | undefined
+  let track: File | undefined
+  const file = input('setup-gpx')
+  const add = form.querySelector<HTMLButtonElement>('#add-track')!
+  const selected = form.querySelector<HTMLElement>('#setup-track-file')!
+
+  function selectTrack(next?: File) {
+    track = next
+    selected.hidden = !next
+    add.hidden = !!next
+    selected.querySelector('b')!.textContent = next?.name ?? ''
+  }
+  add.onclick = () => file.click()
+  file.onchange = () => {
+    selectTrack(file.files?.[0])
+    file.value = ''
+  }
+  form.querySelector<HTMLButtonElement>('#remove-track')!.onclick = () => selectTrack()
 
   function dimensions() {
     if (!current) return { widthM: 0, heightM: 0 }
@@ -138,11 +155,13 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
       delete next.origin
       delete next.grid
     }
-    build(next, reset || changed)
+    build(next, reset || changed, track)
   }
-  dialog.onclose = () => { current = undefined }
-  return (project: Project, fresh: boolean, dimensions?: { widthM: number, heightM: number }) => {
+  dialog.onclose = () => { current = undefined; selectTrack() }
+  return (project: Project, fresh: boolean, dimensions?: { widthM: number, heightM: number }, gpx?: File) => {
     current = project
+    form.querySelector<HTMLElement>('#setup-track')!.hidden = !fresh
+    selectTrack(gpx)
     registered = dimensions
     reset = fresh
     const { canvas } = project.scan

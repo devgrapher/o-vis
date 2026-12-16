@@ -15,7 +15,7 @@
   <button id="help" class="icon" aria-label="사용 방법" title="사용 방법"><i data-lucide="circle-help"></i></button>
   <button id="upload" class="outline" aria-label="지도 불러오기" title="지도 불러오기"><i data-lucide="upload"></i><span>지도 불러오기</span></button>
   <button id="use-map" class="primary"><i data-lucide="check"></i><span>지도 저장</span></button>
-  <input aria-label="지도 파일 선택" id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" hidden />
+  <input aria-label="지도와 GPX 선택" id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.gpx" multiple hidden />
 </header>
 <main>
   <aside id="sidebar" aria-label="지도 도구">
@@ -37,7 +37,7 @@
           <div><dt id="range-label">추정 고도</dt><dd id="range">—</dd></div>
           <div><dt>높이 기준</dt><dd id="method">—</dd></div>
         </dl>
-        <button id="gps" class="outline" title="지도에서 기준점을 선택하고 위경도를 입력하세요"><i data-lucide="map"></i><span></span></button>
+        <button id="gps" class="outline" title="GPX로 맞추거나 기준점 위경도를 입력하세요"><i data-lucide="map"></i><span></span></button>
         <p id="warning" hidden></p>
         <div class="section-head"><h2>지형</h2></div>
         <label class="control" for="boost">높이 강조<output id="boost-value">1.5×</output></label>
@@ -108,30 +108,29 @@
         <label for="tool">보정 도구</label>
         <select id="tool">
           <option value="height">기준 고도 찍기</option>
-          <option value="paint">식생과 지형지물 칠하기</option>
           <option value="tie">GPS 기준점 설정</option>
         </select>
         <div id="height-tools">
           <p>지도에서 표고점이나 등고선을 누르고 인쇄된 고도를 입력하세요. 입력한 고도를 우선합니다. 여러 곳을 찍으면 그 사이의 기울기도 조정됩니다.</p>
           <label class="control">높낮이 뒤집기<input type="checkbox" id="invert"></label>
         </div>
-        <div id="paint-tools" hidden>
-          <p>원본에서 고칠 영역을 드래그하세요. 두 손가락이나 오른쪽 버튼으로 이동할 수 있습니다.</p>
-          <label for="brush">종류</label>
-          <select id="brush">
-            <option value="Forest">흰색 숲</option><option value="Light">연한 녹색 숲</option>
-            <option value="Dense">빽빽한 숲</option><option value="Thicket">덤불</option>
-            <option value="Understory">하층 식생</option><option value="Open">개활지</option>
-            <option value="Rough">거친 개활지</option><option value="Water">물</option>
-            <option value="Path">길</option><option value="Building">건물</option>
-            <option value="Rock">바위</option><option value="Restricted">출입 금지</option>
-            <option value="Outside">복원 영역에서 제외</option>
-          </select>
-          <label class="control" for="radius">붓 반경<output id="brush-value"></output></label>
-          <input type="range" id="radius" min="1" max="60" value="12">
-        </div>
         <div id="tie-tools" hidden>
-          <p>지도에서 멀리 떨어진 2~6곳을 누르고 WGS84 위도와 경도를 입력하세요. 세 곳부터 정렬 오차를 확인할 수 있습니다.</p>
+          <div id="gpx-tools">
+            <input type="file" accept=".gpx" hidden id="fit-file">
+            <button id="choose-track" class="outline"><i data-lucide="route"></i><span>GPX로 자동 보정</span></button>
+            <div id="track-tools" hidden>
+              <div class="track-file"><b id="track-name"></b><button id="close-track" aria-label="GPX와 자동 기준점 제거" title="GPX와 자동 기준점 제거"><i data-lucide="x"></i></button></div>
+              <p id="track-note" role="status"></p>
+              <button id="reset-track">자동 기준점 지우고 직접 맞추기</button>
+              <div id="pick-track">
+                <p>아래 경로에서 한 점을 고른 뒤 지도에서 같은 위치를 누르세요. 멀리 떨어진 두 곳 이상을 연결하세요.</p>
+                <canvas id="track-plot" width="480" height="300" aria-label="GPX 경로에서 지점 선택"></canvas>
+                <label class="control" for="track-position">기록 위치<output id="track-label"></output></label>
+                <input type="range" id="track-position" min="0" step="1">
+              </div>
+            </div>
+          </div>
+          <p id="tie-manual">지도에서 멀리 떨어진 2~6곳을 누르고 WGS84 위도와 경도를 입력하세요. 세 곳부터 정렬 오차를 확인할 수 있습니다.</p>
           <p id="tie-status" role="status"></p>
           <div id="auto-dem-options">
             <label class="control">자동 표고 가져오기<input type="checkbox" id="auto-dem" checked></label>
@@ -191,7 +190,7 @@
     <div id="empty" hidden>
       <i data-lucide="map"></i>
       <h2>스캔한 지도를 3D로 복원하세요</h2>
-      <p>지도 파일을 여기에 놓거나 기기에서 선택하세요.</p>
+      <p>지도와 같은 코스의 GPX를 함께 선택하면 자동 보정을 시도합니다.</p>
       <button id="choose" class="primary"><i data-lucide="upload"></i>지도 파일 선택</button>
       <small>JPG · PNG · WebP · PDF 첫 페이지 · 최대 100 MB</small>
     </div>
@@ -199,7 +198,7 @@
     <div id="message" role="alert" hidden></div>
   </div>
 </main>
-<div id="drop" hidden>여기에 지도 파일을 놓으세요</div>
+<div id="drop" hidden>지도 파일과 선택한 GPX를 여기에 놓으세요</div>
 <dialog id="setup">
   <form>
     <div class="section-head"><h2>지도 설정</h2><button type="button" class="icon" data-close aria-label="닫기"><i data-lucide="x"></i></button></div>
@@ -218,6 +217,11 @@
       </div>
     </div>
     <p id="crop-help">미리보기에서 드래그해 범례와 여백을 잘라낼 수 있습니다. 축척과 DPI가 실제 스캔과 맞는지 확인하세요.</p>
+    <div id="setup-track">
+      <input type="file" accept=".gpx" hidden id="setup-gpx">
+      <button type="button" id="add-track" class="outline"><i data-lucide="route"></i>보정용 GPX 추가 (선택)</button>
+      <div class="track-file" id="setup-track-file" hidden><b></b><button type="button" id="remove-track" aria-label="보정용 GPX 제외"><i data-lucide="x"></i></button></div>
+    </div>
     <p id="setting-error" role="alert"></p>
     <div class="bottom">
       <button class="primary"><i data-lucide="box"></i>3D 복원</button></div>
@@ -238,7 +242,9 @@
   <div class="section-head"><h2>3D 지도 복원</h2><button class="icon" data-close aria-label="닫기"><i data-lucide="x"></i></button></div>
   <p>JPG, PNG, WebP 또는 PDF 첫 페이지를 불러오거나 화면에 놓으세요. 지도 영역을 선택한 다음 축척, DPI, 등고선 간격을 입력하고 3D 복원을 누르세요.</p>
   <h3>GPS 기준점 설정</h3>
-  <p>위도와 경도를 아는 지점을 두 곳 이상 선택하세요. 보정 적용을 누르면 지도 크기를 계산하고 해당 지역의 표고를 가져옵니다. 자동 표고를 끄거나 직접 GeoTIFF를 선택해 외부 요청 없이 작업할 수 있습니다.</p>
+  <p>같은 코스의 GPX를 추가하면 보라색 컨트롤 원과 이동 경로로 기준점을 찾습니다. 파란 경로가 지도와 맞는지 확인하세요. 자동으로 맞추기 어려울 때는 경로와 지도에서 같은 지점을 두 곳 이상 연결하거나 위경도를 입력하세요.</p>
+  <p>출발선은 삼각형으로 이어지는 선의 시작에 있는 짧은 가로선입니다. 삼각형에는 펀칭 기록이 없어 기준점으로 쓰지 않습니다. GPX의 기록 시작점도 실제 출발선과 다를 수 있습니다.</p>
+  <p>보정 적용을 누르면 지도 크기를 계산하고 해당 지역의 표고를 가져옵니다. 자동 표고를 끄거나 직접 GeoTIFF를 선택해 외부 요청 없이 작업할 수 있습니다.</p>
   <p>자동 표고는 AWS의 Mapzen Terrain Tiles를 사용합니다. <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" rel="noreferrer" target="_blank">지역별 표고 자료 출처</a></p>
   <h3>높이와 방향</h3>
   <p>지도에서 갈색 등고선을 따라 같은 고도를 정하고, 입력한 등고선 간격에 맞춰 선 사이를 채웁니다. 표고 자료는 절대고도와 오르막·내리막 방향을 정할 때만 참고합니다.</p>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { writeArrayBuffer } from 'geotiff'
 import { packMap, unpackMap } from '../src/archive.ts'
-import { buildTerrain, Cover } from '../src/builder.ts'
+import { buildTerrain } from '../src/builder.ts'
 import { raceFromPoints } from '../src/gpx.ts'
 import { createMap } from '../src/map.ts'
 import { fitScan, projectGps } from '../src/scan/dem.ts'
@@ -52,13 +52,16 @@ test('the same WGS84 fit calibrates a rotated map and GPX independently of any e
 
 test('a headless build preserves contours, corrections and masked cells on a scan-only replay', async () => {
   const edits = [
-    { kind: 'paint', points: [{ u: .15, v: .55 }], radius: .08, cover: Cover.Outside },
     { kind: 'height', point: { u: .4, v: .6 }, meters: 1048 },
   ]
   const request = job({ edits })
   const { data, width, height } = request.image
   for (let x = 10; x < width; x += 12) {
     for (let y = 0; y < height; y++) data.set([160, 90, 45, 255], 4 * (x + y * width))
+  }
+  // A transparent cutout at (u, v) = (.15, .55) stays outside the replay surface.
+  for (let y = 30; y < 40; y++) {
+    for (let x = 9; x < 20; x++) data[4 * (x + y * width) + 3] = 0
   }
   const original = data.slice()
   const steps = []

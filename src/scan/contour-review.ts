@@ -16,7 +16,7 @@ export type ReviewedContour = {
 
 export type ContourReview = { lines: ReviewedContour[], datum: number }
 
-// Paint edits can cut out part of a trace, including an inferred bridge.
+// Inferred bridges can cross transparent parts of the scan.
 function visibleContours({ contours, ground: { width, height, data } }: Model) {
   const stroke = maxStrokeFor(width, height)
   const traces: number[][] = []

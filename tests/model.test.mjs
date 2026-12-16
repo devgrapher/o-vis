@@ -5,9 +5,12 @@ import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { Mesh, MeshBasicMaterial, OrthographicCamera, Raycaster, Vector3 } from 'three'
 import { traceContours } from '../src/scan/contours.ts'
 import { reviewContours } from '../src/scan/contour-review.ts'
+import { courseCircles } from '../src/scan/course-circles.ts'
+import { matchGpx } from '../src/scan/gpx-fit.ts'
+import { fitScan } from '../src/scan/dem.ts'
 import { isolines } from '../src/scan/isolines.ts'
-import { adjustHeights, extent, heightAt, paint, raceDimensions, sampleRaceGrid } from '../src/scan/model.ts'
-import { buildTerrain, Cover } from '../src/builder.ts'
+import { adjustHeights, extent, heightAt, raceDimensions, sampleRaceGrid } from '../src/scan/model.ts'
+import { buildTerrain } from '../src/builder.ts'
 import { features, surface } from '../src/scan/terrain.ts'
 import { sampleGrid, sampleTransform } from '../demo/geometry.ts'
 import { replaySurface } from '../src/scan/replay-surface.ts'
@@ -55,18 +58,6 @@ test('printed heights take precedence over the base and inversion at sub-grid lo
   assert.equal(base[0], 478)
 })
 
-test('brush connects samples and clips strokes exactly at the raster boundaries', () => {
-  const data = new Uint8Array(200).fill(Cover.Forest)
-  paint(data, 20, 10, [
-    { kind: 'paint', points: [{ u: 0, v: 0 }, { u: 1, v: 0 }], radius: .1, cover: Cover.Path },
-    { kind: 'paint', points: [{ u: 0, v: 1 }], radius: .1, cover: Cover.Open },
-  ])
-  assert.ok(data.slice(0, 60).every(c => c === Cover.Path))
-  assert.equal(data[180], Cover.Open)
-  assert.equal(data[179], Cover.Forest)
-  assert.equal(data[199], Cover.Forest)
-})
-
 test('Dosolsan scan, elevation and course align on the same visible mesh under rotation and zoom', async t => {
   const scan = await loadImage('public/data/course.webp')
   const ctx = createCanvas(1024, 2048).getContext('2d')
@@ -80,6 +71,26 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
   const toPage = (x, z) => pageAt(transform, x, z)
   const model = await buildTerrain({
     image, transform, grid: dem, ...raceDimensions(transform), interval: 5, sensitivity: .5, edits: [], invert: false,
+  })
+  await t.test('GPX registration uses only overprinted circles and track samples, even without the start', () => {
+    const circles = courseCircles(model.course, image.width, image.height)
+    // Undo the sample's local conversion from scripts/prepare.py. The fit
+    // receives neither the official splits nor the known control positions.
+    const points = race.track.map(([x, z]) => ({ lat: 36.3173 - z / 110970, lon: 127.3635 + x / 89800, segment: 0 }))
+    const triangle = toPage(...race.controls[0])
+    assert.ok(circles.every(p => Math.hypot(p.u - triangle.u, p.v - triangle.v) > .02))
+    for (const run of [points, points.slice(200)]) {
+      const ties = matchGpx(circles, run, .5)
+      assert.equal(ties.length, 6)
+      const fit = fitScan(ties, .5)
+      close(fit.heightM, 6000 * .0254 * 7500 / 518, 30)
+      for (const [x, z] of race.controls.slice(1)) {
+        const { u, v } = toPage(x, z)
+        const { lat, lon } = fit.locate(u, v)
+        assert.ok(Math.hypot((lon - 127.3635) * 89800 - x, (lat - 36.3173) * -110970 - z) < 10)
+      }
+    }
+    assert.deepEqual(matchGpx(circles, points.slice(0, 200), .5), [])
   })
   const { reference, widthM, heightM, cols, rows, heights, scanHeights, coverage, objects } = model
   assert.equal(cols, 222)

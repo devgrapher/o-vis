@@ -23,11 +23,19 @@ Open the local URL printed by Vite. The demo controls are in Korean.
 ### Create a map from a scan
 
 1. Choose a JPEG, PNG, WebP, or PDF file up to 100 MiB. The editor reads the first page of a PDF. Drag a rectangle around the map to exclude the legend and margins. Confirm the printed scale, scan DPI, and contour interval, then select **Reconstruct in 3D**. The defaults are 1:10,000, a 5 m interval, and 50% detection sensitivity.
-2. To replay a GPX, set **GPS reference points**. Mark 2–6 well-separated locations and enter their WGS84 latitudes and longitudes. Select **Apply corrections** to fit the map and request elevation tiles. With at least three points, the editor displays the root mean square alignment error in metres. You can disable [automatic elevation](#elevation-sources) before applying.
-3. Compare the terrain, the original map draped over the terrain, and the flat scan. Click to inspect elevation. Use [contour inspection](#contour-inspection) to find suspect lines. Manual corrections let you set known elevations, invert relief, or repaint vegetation and features. **Changing the crop clears the registration, elevation data, and edits.**
+2. To register the map for GPS replay, select the scan and a GPX from the same course together, add the GPX in map setup, or open **GPS reference points** after reconstruction. Check the blue route on the scan and select **Apply corrections**. The editor shows the fitted dimensions and, with three or more ties, the root mean square error at the ties in metres. You can disable [automatic elevation](#elevation-sources) before applying.
+3. Compare the terrain, the original map draped over the terrain, and the flat scan. Click to inspect elevation. Use [contour inspection](#contour-inspection) to find suspect lines. Manual corrections let you set known elevations or invert relief. **Changing the crop clears the registration, elevation data, and edits.**
 4. Open the map in the viewer. Load a GPX to replay a run, or explore the terrain directly. Select **Save map file** to download a `.ovis` archive. Reopening it goes straight to the viewer. Keep the source scan and calibration inputs for future edits.
 
 Drag to rotate and use the wheel or a pinch gesture to zoom. During timed replay, click the map to focus it, press Space to play or pause, and use the arrow keys to move 10 seconds. The camera can follow the runner, frame the entire course, or switch views automatically.
+
+### Align a scan with a GPX
+
+The editor looks for purple control circles of similar size and compares their centres with recorded GPX samples. It proposes six widely spaced reference points when the course strongly favours one alignment. The start line is the short bar at the beginning of the line leading to the triangle. There is no punch at the triangle, and a runner may pass beside it. The fit requires neither a sample at the triangle nor a recording that starts exactly on the start line.
+
+Use a recording of the full course. An unmarked scan, fewer than six detected circles, a partial track, or a symmetric layout may leave the alignment uncertain. In that case, pick a point on the small track plot or scrub through the recording, then click the corresponding spot on the scan. Repeat at another distant landmark. You can also enter 2–6 WGS84 positions directly. Existing reference points are preserved when loading a GPX for comparison.
+
+Check several parts of the route before applying. A small error at the selected points does not guarantee accuracy elsewhere. The editor processes the GPX locally and retains only the reference points in the project. Load a track separately for replay.
 
 ## Install
 
@@ -169,7 +177,7 @@ When starting from a server-side image decoder, construct a [`Job`](src/scan/mod
 | `aspect` | Width divided by height of the crop **before** resizing. The default uses the analysis image dimensions. |
 | `widthM`, `heightM` | Map dimensions in metres, each 10–100,000. A supplied transform or fitted GPS points determine the actual dimensions when available. |
 | `interval`, `sensitivity`, `invert` | Contour interval in metres (> 0 and ≤ 100), colour sensitivity from 0 to 1, and whether to reverse the reconstructed relief. |
-| `edits` | Array of GPS ties, height anchors, and paint strokes. Use `[]` for an unedited scan. |
+| `edits` | Array of GPS ties and height anchors. Use `[]` for an unedited scan. |
 | `transform`, `dem`, `grid` | Optional registration and elevation inputs described below. |
 
 ## Coordinates and elevation
@@ -257,7 +265,6 @@ Where the uphill side is unclear, the guided solver uses neighbouring lines and 
 ### Corrections and display options
 
 - In the two contour modes, the builder applies `invert` before `{ kind: 'height', point: { u, v }, meters }` corrections. Without a DEM, a known height anchors an otherwise relative surface.
-- A `{ kind: 'paint', points, radius, cover }` edit changes land cover and object placement. Its radius is a fraction of the image width and `cover` is a `Cover` value. Contour detection always uses the original scan, so painting over a false contour cannot erase it.
 - The default display options enable `trees` and `landmarks` and disable the extracted `contours` and `course` overlays. In the viewer, switching to the printed map hides 3D vegetation, structures, and added course lines to keep the symbols readable.
 
 ## Contour inspection

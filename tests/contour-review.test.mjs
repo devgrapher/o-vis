@@ -77,7 +77,7 @@ test('the datum wraps around zero and weights each trace by its sample count', (
   assert.ok(Math.abs(reviewContours(shorter, shifted, 5).datum - expected) < 1e-10)
 })
 
-test('painted-out areas split visible traces, and a blank map has no levels to review', () => {
+test('transparent areas split visible traces, and a blank map has no levels to review', () => {
   const model = sheet(x => x === 7)
   model.ground.data[4 * pixel(7, 32) + 3] = 120
   const { lines } = reviewContours(model, model.heights, 5)

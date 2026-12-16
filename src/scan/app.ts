@@ -47,6 +47,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
   type Panel = 'settings' | 'editor' | 'matching' | 'review'
   let current: Panel = 'settings'
   let scale = 1
+  let rulerScale = 0
   let layer: Layer = 'land'
   let beforeReview: Layer = 'land'
   let toast = 0
@@ -58,7 +59,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     LoaderCircle, Map, Maximize, Minus, Mountain, Mouse, PencilLine, Plus, Route, Scan, Settings2,
     Spline, Trees, Undo2, Upload, X,
   } })
-  const configure = setupDialog(root, build)
+  const configure = setupDialog(root, (project, reset, file) => build(project, reset, undefined, file))
 
   function message(text: string) {
     clearTimeout(toast)
@@ -92,6 +93,15 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
 
   function renderMarks() {
     if (!model) return
+    const width = current === 'editor' ? editor.previewWidthM : undefined
+    const pixelsPerMeter = width ? scale * model.widthM / width : scale
+    if (pixelsPerMeter !== rulerScale) {
+      rulerScale = pixelsPerMeter
+      const power = 10 ** Math.floor(Math.log10(110 / rulerScale))
+      const meters = [5, 2, 1].find(n => n * power * rulerScale <= 110)! * power
+      get('scale').style.width = meters * rulerScale + 'px'
+      get('scale').innerHTML = '<span>' + Number(meters.toPrecision(3)) + ' m</span>'
+    }
     const ctx = marks.getContext('2d')!
     const ratio = Math.min(devicePixelRatio, 2)
     if (marks.width !== canvas.width || marks.height !== canvas.height) {
@@ -107,10 +117,6 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
 
   function onView(pixelsPerMeter: number, yaw: number) {
     scale = pixelsPerMeter
-    const power = 10 ** Math.floor(Math.log10(110 / scale))
-    const meters = [5, 2, 1].find(n => n * power * scale <= 110)! * power
-    get('scale').style.width = meters * scale + 'px'
-    get('scale').innerHTML = '<span>' + Number(meters.toPrecision(3)) + ' m</span>'
     get('compass').querySelector('svg')!.style.transform = 'rotate(' + yaw + 'rad)'
     renderMarks()
   }
@@ -242,7 +248,17 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     return task.signal
   }
 
-  async function build(next: Project, reset: boolean, matches = reset ? [] : work.matches) {
+  async function loadTrack(file: File) {
+    const signal = begin('GPX 경로와 컨트롤 원을 맞추는 중…')
+    try {
+      await editor.loadTrack(file, signal)
+      if (!signal.aborted) loading()
+    } catch (error) {
+      if (!signal.aborted) fail(error)
+    }
+  }
+
+  async function build(next: Project, reset: boolean, matches = reset ? [] : work.matches, file?: File) {
     const signal = begin('스캔의 색상을 분석하는 중')
     try {
       if (current === 'editor') {
@@ -257,18 +273,29 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
       if (!reset && current === 'editor' &&
           (settings.source === 'dem' || next.settings.dem !== project.settings.dem)) settings.source = 'guided'
       show({ ...result, matches, options: settings }, reset)
+      if (file) {
+        changePanel('editor', 'tie')
+        await loadTrack(file)
+      }
     } catch (error) {
       if (!signal.aborted) fail(error)
     }
   }
 
-  async function open(file: File) {
+  async function open(files: File[]) {
+    if (!files.length) return
+    const maps = files.filter(file => !/\.gpx$/i.test(file.name))
+    const gpx = files.find(file => /\.gpx$/i.test(file.name))
+    if (maps.length !== 1 || files.length > 2) {
+      message('지도 한 장과 보정용 GPX 한 개를 선택하거나 지도 한 장만 선택하세요.')
+      return
+    }
     const signal = begin('스캔 파일을 여는 중')
     try {
-      const { scan, factor } = await decode(file)
+      const { scan, factor } = await decode(maps[0])
       if (signal.aborted) return
       loading()
-      configure(initial(scan, factor), true)
+      configure(initial(scan, factor), true, undefined, gpx)
     } catch (error) {
       if (!signal.aborted) fail(error)
     }
@@ -306,9 +333,15 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     })
     get('upload').onclick = get('choose').onclick = () => input('file').click()
     input('file').onchange = () => {
-      const file = input('file').files?.[0]
-      if (file) open(file)
+      open(Array.from(input('file').files ?? []))
       input('file').value = ''
+    }
+    const track = input('fit-file')
+    get('choose-track').onclick = () => track.click()
+    track.onchange = () => {
+      const file = track.files?.[0]
+      track.value = ''
+      if (file) loadTrack(file)
     }
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-close]')) b.onclick = () => b.closest('dialog')!.close()
     get('configure').onclick = () => {
@@ -386,9 +419,10 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     layout.ondragleave = e => { if (!layout.contains(e.relatedTarget as Node)) get('drop').hidden = true }
     layout.ondrop = e => {
       e.preventDefault()
-      const file = e.dataTransfer?.files[0]
       get('drop').hidden = true
-      if (file && !root.querySelector('dialog[open]') && !button('upload').disabled) open(file)
+      if (e.dataTransfer && !root.querySelector('dialog[open]') && !button('upload').disabled) {
+        open(Array.from(e.dataTransfer.files))
+      }
     }
   }
 

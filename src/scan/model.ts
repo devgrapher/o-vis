@@ -4,7 +4,6 @@ export type Point = { u: number, v: number }
 export type Tie = Point & { lat: number, lon: number }
 export type Edit =
   | { kind: 'height', point: Point, meters: number }
-  | { kind: 'paint', points: Point[], radius: number, cover: number }
   | { kind: 'tie', point: Tie }
 
 export interface Settings {
@@ -172,24 +171,4 @@ export function adjustHeights(source: Float32Array, cols: number, rows: number, 
     }
   }
   return grid
-}
-
-export function paint(classes: Uint8Array, w: number, h: number, edits: Edit[]) {
-  for (const edit of edits) {
-    if (edit.kind !== 'paint') continue
-    const r = Math.max(1, edit.radius * w)
-    let last = edit.points[0]
-    for (const p of edit.points) {
-      const steps = Math.max(1, Math.ceil(Math.hypot((p.u - last.u) * w, (p.v - last.v) * h) * 2 / r))
-      for (let k = 1; k <= steps; k++) {
-        const x = Math.round((last.u + (p.u - last.u) * k / steps) * (w - 1))
-        const y = Math.round((last.v + (p.v - last.v) * k / steps) * (h - 1))
-        for (let j = Math.max(0, Math.ceil(y - r)); j <= Math.min(h - 1, y + r); j++) {
-          const dx = Math.sqrt(Math.max(0, r * r - (y - j) ** 2))
-          classes.fill(edit.cover, j * w + Math.max(0, Math.ceil(x - dx)), j * w + Math.min(w, Math.floor(x + dx) + 1))
-        }
-      }
-      last = p
-    }
-  }
 }

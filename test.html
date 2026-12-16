@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>GPX 보정 테스트 · o-vis</title>
+    <link rel="stylesheet" href="./demo/fonts.css">
+    <style>
+      body {
+        margin: 0;
+        height: 100dvh;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        background: #eff3ee;
+        color: #183f34;
+        font: 14px Inter, Pretendard, system-ui, sans-serif;
+      }
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 8px 22px;
+        background: #123f35;
+        color: white;
+      }
+      nav strong { white-space: nowrap; }
+      .cases { display: flex; gap: 3px; }
+      nav a { color: #d7e8e2; text-decoration: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
+      .cases a { padding: 8px 12px; border-radius: 7px; }
+      .cases a:hover { background: #ffffff1c; }
+      .cases a[aria-current] { color: #123f35; background: #edf7ef; }
+      #download { margin-left: auto; text-decoration: underline; text-underline-offset: 4px; }
+      #stage { min-height: 0; }
+      #status { text-align: center; position: absolute; inset: 46% 12px auto; line-height: 1.7; }
+      @media (max-width: 630px) {
+        nav { gap: 5px; padding: 6px 10px; justify-content: center; }
+        nav strong { display: none; }
+        nav a { font-size: 12px; }
+        .cases a { padding: 8px; }
+        #download { margin-left: 4px; }
+      }
+    </style>
+  </head>
+  <body>
+    <nav aria-label="GPX 보정 테스트">
+      <strong>GPX 보정 테스트</strong>
+      <div class="cases">
+        <a href="./test.html" id="full">도솔산 전체</a>
+        <a href="?case=partial" id="partial">일부 기록</a>
+        <a href="?case=upload" id="upload">내 파일</a>
+      </div>
+      <a id="download" hidden>예제 GPX 저장</a>
+    </nav>
+    <div id="stage"></div>
+    <p role="status" id="status">지도 편집기를 준비하는 중…</p>
+    <script type="module">
+      import { decode, defaults, forReplay, initial, mountEditor, reconstruct } from './src/editor.ts'
+      import { mountViewer } from './src/viewer.ts'
+
+      const stage = document.getElementById('stage')
+      const status = document.getElementById('status')
+      const selected = new URLSearchParams(location.search).get('case')
+      const mode = ['upload', 'partial'].includes(selected) ? selected : 'full'
+      document.getElementById(mode).setAttribute('aria-current', 'page')
+      let component, sampleCanvas, recording
+
+      function progress(text) {
+        status.textContent = text
+        status.hidden = !text
+      }
+
+      function edit(work) {
+        component?.destroy()
+        component = mountEditor(stage, { map: work, saveLabel: '3D로 보기', onSave: replay })
+      }
+
+      function replay(work) {
+        const map = forReplay(work)
+        const sample = work.project.scan.canvas === sampleCanvas
+        component.destroy()
+        component = mountViewer(stage, {
+          map, gpx: sample && map.origin ? recording : undefined,
+          onSettings: () => edit(work),
+        })
+      }
+
+      // Reverse the local metre conversion in scripts/prepare.py. Only
+      // the recorded samples enter the fit, without splits or control data.
+      function sampleGpx(track) {
+        const partial = mode === 'partial'
+        const points = partial ? track.slice(0, 200) : track
+        const xml = points.map(([east, south, altitude], i) => {
+          const lat = 36.3173 - south / 110970
+          const lon = 127.3635 + east / 89800
+          const time = new Date(i * 1000).toISOString()
+          return `<trkpt lat="${lat}" lon="${lon}"><ele>${altitude}</ele><time>${time}</time></trkpt>`
+        })
+        return new File([
+          '<gpx version="1.1" creator="o-vis" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>',
+          ...xml, '</trkseg></trk></gpx>',
+        ], partial ? '도솔산-첫200초.gpx' : '도솔산-M21E.gpx', { type: 'application/gpx+xml' })
+      }
+
+      async function start() {
+        if (mode === 'upload') {
+          progress('')
+          edit()
+          return
+        }
+        progress('도솔산 지도와 경기 기록을 불러오는 중…')
+        const [image, race] = await Promise.all([fetch('./data/course.webp'), fetch('./data/race.json')])
+        if (!image.ok || !race.ok) throw new Error('도솔산 예제 파일을 열 수 없습니다.')
+        recording = sampleGpx((await race.json()).track)
+        const download = document.getElementById('download')
+        download.href = URL.createObjectURL(recording)
+        download.download = recording.name
+        download.hidden = false
+        const { scan, factor } = await decode(new File([await image.blob()], '대전 도솔산.webp'))
+        sampleCanvas = scan.canvas
+        const project = initial({ ...scan, dpi: 518 }, factor, 7500)
+        project.autoDEM = false
+        project.attribution = '© 대한오리엔티어링연맹'
+        const work = await reconstruct(project, progress)
+        progress('')
+        edit({ ...work, matches: [], options: defaults })
+
+        // Exercise the editor's file input, including its actual GPX worker.
+        const root = stage.shadowRoot
+        root.getElementById('gps').click()
+        const input = root.getElementById('fit-file')
+        const transfer = new DataTransfer()
+        transfer.items.add(recording)
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+
+      start().catch(error => progress(error.message))
+    </script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 import { classifyCover, Cover, generateCover } from './scan/cover.ts'
 import { fitScan, sampleDEM } from './scan/dem.ts'
 import { recoverElevation } from './scan/elevation.ts'
-import { adjustHeights, paint, raceDimensions, sampleRaceGrid, type Job, type Model, type Point } from './scan/model.ts'
+import { adjustHeights, raceDimensions, sampleRaceGrid, type Job, type Model, type Point } from './scan/model.ts'
 
 export { Cover }
 export type { Edit, ElevationGrid, Job, Model, Point, Raster, Settings, Tie } from './scan/model.ts'
@@ -20,10 +20,6 @@ function validate(job: Job) {
   for (const edit of edits) {
     if (edit.kind === 'height' && (!inside(edit.point) || !Number.isFinite(edit.meters))) {
       throw new Error('기준 고도와 지점 위치를 확인하세요.')
-    }
-    if (edit.kind === 'paint' && (!edit.points.every(inside) || !(edit.radius > 0 && edit.radius <= 1) ||
-        !Object.values<number>(Cover).includes(edit.cover))) {
-      throw new Error('식생 보정 위치와 붓 크기를 확인하세요.')
     }
   }
 }
@@ -61,8 +57,7 @@ export async function buildTerrain(job: Job, progress: (status: string) => void 
   const scanHeights = reference && adjustHeights(elevation.scanHeights, cols, rows, widthM / heightM, invert, edits)
   progress('식생과 지형지물을 배치하는 중')
   const classes = classifyCover(data, width, height)
-  paint(classes, width, height, edits)
-  if (!classes.some(Boolean)) throw new Error('복원할 지도 영역이 없습니다. 투명 영역이나 보정 내역을 확인하세요.')
+  if (!classes.some(Boolean)) throw new Error('복원할 지도 영역이 없습니다. 원본의 투명 영역을 확인하세요.')
   const cover = generateCover(classes, width, height, widthM, heightM)
   const ground = { data: cover.ground, width, height }
   const course = new Uint8Array(width * height)
