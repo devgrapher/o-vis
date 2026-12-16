@@ -230,6 +230,10 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     get('map-name').textContent = scan.name
     get('map-name').title = scan.name
     get('map-scale').textContent = '1 : ' + ratio.toLocaleString('en-US') + ' · 등고선 ' + settings.interval + ' m'
+    const { sensitivity } = settings
+    const applied = sensitivity === 'auto' ? model.sensitivity : sensitivity
+    get('map-sensitivity').textContent = applied === undefined ? '—' :
+      (sensitivity === 'auto' ? '자동 · ' : '') + Math.round(applied * 100) + '%'
     get('size').textContent = Math.round(model.widthM).toLocaleString('en-US') + ' × ' + Math.round(model.heightM).toLocaleString('en-US') + ' m'
     const thumb = get<HTMLCanvasElement>('thumb')
     const { x, y, width, height } = scan.crop
@@ -295,7 +299,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
       const { scan, factor } = await decode(maps[0])
       if (signal.aborted) return
       loading()
-      configure(initial(scan, factor), true, undefined, gpx)
+      configure(initial(scan, factor), { gpx })
     } catch (error) {
       if (!signal.aborted) fail(error)
     }
@@ -344,10 +348,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
       if (file) loadTrack(file)
     }
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-close]')) b.onclick = () => b.closest('dialog')!.close()
-    get('configure').onclick = () => {
-      const calibrated = project.transform || project.settings.edits.some(e => e.kind === 'tie')
-      configure(project, false, calibrated ? { widthM: model.widthM, heightM: model.heightM } : undefined)
-    }
+    get('configure').onclick = () => configure(project, { model })
     get('help').onclick = get('source').onclick = () => get<HTMLDialogElement>('guide').showModal()
     get('summary').onclick = () => {
       const summary = get('summary')

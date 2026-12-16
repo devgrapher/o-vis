@@ -40,6 +40,26 @@ test('a blank scan or dense colour patch cannot establish reference points', () 
   assert.deepEqual(courseCircles(ink.fill(255), 512, 512), [])
 })
 
+test('thick overprints retain subpixel centres and a filled lookalike is discarded', () => {
+  const width = 900, height = 600
+  const ink = new Uint8Array(width * height)
+  const centres = rings.map(({ u, v }, i) => ({ x: u * width + .12 * i, y: v * height + .08 * i }))
+  function draw({ x, y }, filled = false) {
+    for (let j = Math.floor(y) - 24; j < y + 24; j++) for (let i = Math.floor(x) - 24; i < x + 24; i++) {
+      const distance = Math.hypot(i + .5 - x, j + .5 - y)
+      if (Math.abs(distance - 22) < 1.8 || (filled && distance < 8)) ink[j * width + i] = 255
+    }
+  }
+  for (const p of centres) draw(p)
+  draw({ x: 440, y: 90 }, true)
+
+  const circles = courseCircles(ink, width, height)
+  assert.equal(circles.length, centres.length)
+  for (const { x, y } of centres) {
+    assert.ok(circles.some(p => Math.hypot(p.u * width - x, p.v * height - y) < .2))
+  }
+})
+
 test('broken outer controls restore the course extent despite repeated smaller legend symbols', () => {
   const width = 900, height = 600
   const ink = new Uint8Array(width * height)

@@ -36,6 +36,7 @@
           <div><dt>지도 크기</dt><dd id="size">—</dd></div>
           <div><dt id="range-label">추정 고도</dt><dd id="range">—</dd></div>
           <div><dt>높이 기준</dt><dd id="method">—</dd></div>
+          <div><dt>등고선 감도</dt><dd id="map-sensitivity">—</dd></div>
         </dl>
         <button id="gps" class="outline" title="GPX로 맞추거나 기준점 위경도를 입력하세요"><i data-lucide="map"></i><span></span></button>
         <p id="warning" hidden></p>
@@ -211,8 +212,12 @@
           <div><label for="dpi">스캔 DPI</label><input type="number" id="dpi" min="1" max="4800" required></div>
           <div><label for="interval">등고선 간격 (m)</label><input type="number" id="interval" min=".1" max="100" step="any" required></div>
         </div>
-        <label class="control" for="sensitivity">등고선 감도<output id="sense-value"></output></label>
-        <input type="range" min="0" max="100" id="sensitivity">
+        <div id="sense-row">
+          <span id="sense-label">등고선 감도</span>
+          <output id="sense-value" for="sensitivity auto-sensitivity"></output>
+          <label class="control">자동<input type="checkbox" id="auto-sensitivity" aria-label="등고선 감도 자동 설정" aria-controls="sensitivity" checked></label>
+        </div>
+        <input type="range" min="0" max="100" id="sensitivity" aria-labelledby="sense-label" hidden>
         <p id="dimensions"></p>
       </div>
     </div>
@@ -251,6 +256,7 @@
   <p>표고 자료가 없거나 방향이 불분명하면 지도에서 경사 방향을 추정합니다. 능선과 계곡이 뒤집히면 직접 보정에서 높낮이를 뒤집거나 기준 고도를 추가하세요.</p>
   <p>빨간 화살표는 원본의 위쪽을 가리킵니다. 지점을 누르면 높이 강조를 적용하기 전의 값을 확인할 수 있습니다.</p>
   <h3>등고선 검증</h3>
+  <p>지도마다 등고선 감도를 자동으로 정합니다. 적용된 감도는 지도 정보에서 확인하세요. 설정에서 자동을 끄면 감도를 직접 조절할 수 있습니다.</p>
   <p>지도 설정에서 등고선 검증을 열고, 색상별로 선을 골라 고도 편차가 큰 곳부터 확인하세요. 파란색은 경사 방향 판정이 불확실한 선입니다. 복원선 대조에서는 선택한 지형을 등고 간격마다 수평으로 잘라 얻은 선을 원본 위에 표시합니다. 선을 선택하면 해당 선의 평균 고도에 맞춰 비교합니다.</p>
   <h3>식생과 코스</h3>
   <p>흰 숲, 녹색 식생과 노란 개활지를 구분해 나무와 덤불을 배치합니다. 길, 물, 건물, 바위와 보라색 코스는 색과 모양으로 추정하므로 가려지거나 잘못 분류될 수 있습니다. 지도 입히기에서 원본 기호와 비교하세요.</p>

@@ -10,6 +10,49 @@ function addDistinct(rings: Ring[], candidates: Ring[], width: number, height: n
   }
 }
 
+// A thick stroke can give several pixel centres the same vote. Use all
+// the ink near the rim, even where only part of the ring is visible.
+function refine({ u, v, radius }: Ring, course: Uint8Array, width: number, height: number): Point[] {
+  const x = Math.floor(u * width), y = Math.floor(v * height)
+  const band = Math.max(2, radius * .16), size = Math.ceil(radius + band)
+  const core = radius / 2
+  let inside = 0, n = 0, sx = 0, sy = 0, sr = 0
+  let xx = 0, xy = 0, yy = 0, xr = 0, yr = 0
+  for (let j = Math.max(-size, -y); j <= Math.min(size, height - y - 1); j++) {
+    for (let i = Math.max(-size, -x); i <= Math.min(size, width - x - 1); i++) {
+      if (!course[(y + j) * width + x + i]) continue
+      const r = Math.hypot(i, j)
+      if (r < core) inside++
+      if (Math.abs(r - radius) > band) continue
+      const nx = i / r, ny = j / r
+      n++
+      sx += nx
+      sy += ny
+      sr += r
+      xx += nx * nx
+      xy += nx * ny
+      yy += ny * ny
+      xr += i
+      yr += j
+    }
+  }
+  // A number can produce a convincing rim but has ink through the middle.
+  if (!n || inside > .2 * Math.PI * core * core) return []
+  // Fit r ≈ R + nx*dx + ny*dy. Subtract the means to eliminate R.
+  xx -= sx * sx / n
+  xy -= sx * sy / n
+  yy -= sy * sy / n
+  xr -= sx * sr / n
+  yr -= sy * sr / n
+  const det = xx * yy - xy * xy
+  if (det > 0) {
+    const dx = (xr * yy - yr * xy) / det
+    const dy = (yr * xx - xr * xy) / det
+    if (Math.hypot(dx, dy) < band) return [{ u: u + dx / width, v: v + dy / height }]
+  }
+  return [{ u, v }]
+}
+
 // Vote for circle centres using only the sparse course ink. Unlike a flood
 // fill, a partial circumference still counts when the overprint has gaps.
 export function courseCircles(course: Uint8Array, width: number, height: number): Point[] {
@@ -77,18 +120,22 @@ export function courseCircles(course: Uint8Array, width: number, height: number)
     for (const j of centres(offsets(radius), 8)) {
       const x = j % width + .5, y = Math.floor(j / width) + .5
       if (Math.min(x, width - x, y, height - y) < 1.18 * radius + 1) continue
-      let score = 0, pairs = 0
+      let hits = 0, noise = 0, pairs = 0
       for (let k = 0; k < samples; k++) {
         if (rim(j, k)) {
-          score++
+          hits++
           if (k < samples / 2 && rim(j, k + samples / 2)) pairs++
         }
-        if (inner(j, k) || outer(j, k) || finish(j, k)) score--
+        if (inner(j, k) || outer(j, k) || finish(j, k)) noise++
       }
-      // A single arc or a tangent stroke lacks ink on opposite sides.
-      if (score >= samples / 4 && pairs >= 2) partial.push({ u: x / width, v: y / height, radius, score })
+      // Require a quarter of the rim and ink on opposite sides. Allow a
+      // few off-ring samples where a course leg joins a broken circle.
+      const score = hits - noise
+      if (hits >= samples / 4 && score >= samples / 5 && pairs >= 2) {
+        partial.push({ u: x / width, v: y / height, radius, score })
+      }
     }
     addDistinct(controls, partial, width, height)
   }
-  return controls.map(({ u, v }) => ({ u, v }))
+  return controls.flatMap(p => refine(p, course, width, height))
 }

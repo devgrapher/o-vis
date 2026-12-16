@@ -27,6 +27,19 @@ const start = { lat: 0, lon: -30, u: 0, v: 0 }
 const end = { ...start, lon: start.lon + dx, v: 1 }
 const ties = [start, end].map(point => ({ kind: 'tie', point }))
 
+test('the course mask keeps faint purple ink but rejects blue, neutral and transparent marks', async () => {
+  const request = job({ sensitivity: 'auto' })
+  request.image.data.set([
+    152, 68, 156, 255,
+    115, 100, 121, 255,
+    115, 100, 195, 255,
+    115, 115, 115, 255,
+    152, 68, 156, 0,
+  ])
+  const model = await buildTerrain(request)
+  assert.deepEqual([...model.course.slice(0, 5)].map(Boolean), [true, true, false, false, false])
+})
+
 test('the same WGS84 fit calibrates a rotated map and GPX independently of any elevation file', async () => {
   const request = job({ widthM: 310, heightM: 200, edits: ties, aspect: 1.55 })
   const model = await buildTerrain(request)
@@ -113,6 +126,9 @@ test('a server job can read an optional WGS84 GeoTIFF without browser globals', 
 })
 
 test('a headless job rejects malformed source pixels, dimensions and registrations', async () => {
+  for (const sensitivity of [-.1, 1.1, NaN, null, '0.5', 'automatic']) {
+    await assert.rejects(buildTerrain(job({ sensitivity })), /감도/)
+  }
   await assert.rejects(buildTerrain(job({ widthM: NaN })), /크기/)
   await assert.rejects(buildTerrain(job({ interval: 0 })), /간격/)
   await assert.rejects(buildTerrain(job({ image: { width: 100, height: 100, data: new Uint8ClampedArray(4) } })), /RGBA/)

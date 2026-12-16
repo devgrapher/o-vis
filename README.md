@@ -22,7 +22,7 @@ Open the local URL printed by Vite. The demo controls are in Korean.
 
 ### Create a map from a scan
 
-1. Choose a JPEG, PNG, WebP, or PDF file up to 100 MiB. The editor reads the first page of a PDF. Drag a rectangle around the map to exclude the legend and margins. Confirm the printed scale, scan DPI, and contour interval, then select **Reconstruct in 3D**. The defaults are 1:10,000, a 5 m interval, and 50% detection sensitivity.
+1. Choose a JPEG, PNG, WebP, or PDF file up to 100 MiB. The editor reads the first page of a PDF. Optionally drag a rectangle around the map to exclude the legend and margins. Confirm the printed scale, scan DPI, and contour interval, then select **Reconstruct in 3D**. The defaults are 1:10,000, a 5 m interval, and automatic contour sensitivity. Map information shows the selected percentage. To adjust it, open settings and turn off **Auto**.
 2. To register the map for GPS replay, select the scan and a GPX from the same course together, add the GPX in map setup, or open **GPS reference points** after reconstruction. Check the blue route on the scan and select **Apply corrections**. The editor shows the fitted dimensions and, with three or more ties, the root mean square error at the ties in metres. You can disable [automatic elevation](#elevation-sources) before applying.
 3. Compare the terrain, the original map draped over the terrain, and the flat scan. Click to inspect elevation. Use [contour inspection](#contour-inspection) to find suspect lines. Manual corrections let you set known elevations or invert relief. **Changing the crop clears the registration, elevation data, and edits.**
 4. Open the map in the viewer. Load a GPX to replay a run, or explore the terrain directly. Select **Save map file** to download a `.ovis` archive. Reopening it goes straight to the viewer. Keep the source scan and calibration inputs for future edits.
@@ -31,7 +31,9 @@ Drag to rotate and use the wheel or a pinch gesture to zoom. During timed replay
 
 ### Align a scan with a GPX
 
-The editor looks for purple control circles of similar size and compares their centres with recorded GPX samples. It proposes six widely spaced reference points when the course strongly favours one alignment. The start line is the short bar at the beginning of the line leading to the triangle. There is no punch at the triangle, and a runner may pass beside it. The fit requires neither a sample at the triangle nor a recording that starts exactly on the start line.
+The editor [detects purple control circles](src/scan/course-circles.ts) of similar size. Clear circles establish a common radius for finding broken rings. Ink on opposite sides supports a partial ring, while dense ink through the centre can indicate a printed number. The detector refines each centre using the pixels along its rim.
+
+The editor compares the centres with recorded GPX samples. It proposes six widely spaced reference points when the course strongly favours one alignment. The start line is the short bar at the beginning of the line leading to the triangle. There is no punch at the triangle, and a runner may pass beside it. The fit requires neither a sample at the triangle nor a recording that starts exactly on the start line.
 
 Use a recording of the full course. An unmarked scan, fewer than six detected circles, a partial track, or a symmetric layout may leave the alignment uncertain. In that case, pick a point on the small track plot or scrub through the recording, then click the corresponding spot on the scan. Repeat at another distant landmark. You can also enter 2–6 WGS84 positions directly. Existing reference points are preserved when loading a GPX for comparison.
 
@@ -176,7 +178,7 @@ When starting from a server-side image decoder, construct a [`Job`](src/scan/mod
 | `image` | `{ width, height, data }` with each dimension 2–2048 pixels and `width × height × 4` bytes of unpremultiplied RGBA in a `Uint8ClampedArray`, row by row from the top left. |
 | `aspect` | Width divided by height of the crop **before** resizing. The default uses the analysis image dimensions. |
 | `widthM`, `heightM` | Map dimensions in metres, each 10–100,000. A supplied transform or fitted GPS points determine the actual dimensions when available. |
-| `interval`, `sensitivity`, `invert` | Contour interval in metres (> 0 and ≤ 100), colour sensitivity from 0 to 1, and whether to reverse the reconstructed relief. |
+| `interval`, `sensitivity`, `invert` | Contour interval in metres (> 0 and ≤ 100), colour sensitivity (`'auto'` or a number from 0 to 1), and whether to reverse the reconstructed relief. |
 | `edits` | Array of GPS ties and height anchors. Use `[]` for an unedited scan. |
 | `transform`, `dem`, `grid` | Optional registration and elevation inputs described below. |
 
@@ -244,7 +246,7 @@ export const data: RaceData = {
 The [browser worker](src/scan/analysis.worker.ts) and Node.js run the same pixel analysis. The builder returns a `Model` containing elevation grids, a ground image, contour and course masks, and object placements. Rendering runs separately.
 
 1. **Prepare the scan.** [Decoding](src/scan/input.ts) limits the source canvas to a 6,000-pixel long edge and 16 million pixels. JPEG and PNG density metadata supply the DPI when available, with a 300 DPI fallback. The editor accepts crops at least 64 pixels on each side and up to a 12:1 aspect ratio. [`buildJob`](src/scan/workspace.ts) limits the analysis image to 2,048 pixels per side. The workspace retains the original crop for display.
-2. **Find contour ink.** [Colour filtering](src/scan/elevation.ts) selects brown pixels at the requested sensitivity. It checks nearby colours and the direction of dark edges to reject tan pavement, narrow road fills, and blended building outlines. Saturated orange-brown strokes can survive a road crossing. Small marks and solid patches are removed.
+2. **Find contour ink.** [Colour filtering](src/scan/elevation.ts) removes pavement, blended building edges, small marks and solid patches. In automatic mode the builder first filters at maximum sensitivity. It then picks the lowest 10% step that admits at least 80% of the remaining stroke colours, falling back to 50% if no strokes survive. It repeats the filtering at the selected setting. This depends only on the cropped image. The resulting `model.sensitivity` is a number from 0 to 1 and is omitted from replay archives.
 3. **Trace lines.** [Centreline tracing](src/scan/contours.ts) thins the mask, splits paths at junctions, and bridges short gaps when the two endpoints agree in direction and have no intervening line. The extracted-contour layer shows the detected ink. The height solver also uses the inferred connections.
 4. **Fit heights.** [The solver](src/scan/contour-height.ts) assigns a target elevation to each trace. Neighbours on the same slope normally differ by one printed interval. Contours facing each other across a ridge or stream can have the same elevation. The solver fits these targets on the terrain triangles and smooths the surface between lines.
 5. **Apply corrections and classify features.** [Height anchors](src/scan/model.ts) adjust the fitted surface. One anchor shifts the elevation baseline. Multiple anchors interpolate corrections across the map. [Land cover](src/scan/cover.ts) determines ground colours and placements for vegetation, buildings, and rocks. Purple course ink produces a separate display mask. Course order and control coordinates come from replay data.

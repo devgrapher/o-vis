@@ -212,6 +212,40 @@ test('sensitivity recovers faded lines without counting opaque paper', () => {
   assert.equal(recover(pixels, { sensitivity: 1 }).coverage, 1 / width)
 })
 
+test('auto sensitivity uses surviving strokes and repeats the manual analysis at that threshold', () => {
+  const faded = [240, 190, 145, 255]
+  const sheet = ink => scan((x, y) => {
+    if (x < 80 && y < 100) return faded // solid legend patch
+    if (x < 100) return [...faded.slice(0, 3), 0]
+    if (x % 30 === 15) return ink
+    if (y % 9 === 0 && x % 30 === 3) return faded // speckle
+  })
+  for (const [ink, expected] of [[brown, 0], [faded, .8], [undefined, .5]]) {
+    const pixels = sheet(ink)
+    const original = pixels.slice()
+    const auto = recover(pixels, { sensitivity: 'auto' })
+    assert.equal(auto.sensitivity, expected)
+    assert.deepEqual(auto, recover(pixels, { sensitivity: expected }))
+    assert.deepEqual(pixels, original)
+    if (ink) assert.ok(auto.heights[middle + cols - 1] - auto.heights[middle] > 20)
+    else assert.equal(auto.coverage, 0)
+  }
+  assert.equal(recover(sheet(faded), { sensitivity: .5 }).coverage, 0)
+})
+
+test('auto sensitivity discounts a minority of faint edges and does not use DEM heights', () => {
+  const pixels = scan(x => {
+    if (x % 30 === 15) return x < 60 ? [245, 200, 155, 255] : [234, 180, 129, 255]
+  })
+  const dem = Float32Array.from({ length: cols * rows }, (_, i) => i % cols)
+  const plain = recover(pixels, { sensitivity: 'auto' })
+  const guided = recover(pixels, { sensitivity: 'auto', dem })
+  assert.equal(plain.sensitivity, .6)
+  assert.equal(guided.sensitivity, plain.sensitivity)
+  assert.deepEqual(guided.contours, plain.contours)
+  assert.deepEqual(guided.scanHeights, plain.heights)
+})
+
 test('the DEM sets one datum and the direction, while the map sets every step', () => {
   const pixels = scan(x => x % 30 === 15 ? brown : undefined)
   const scanOnly = recover(pixels)

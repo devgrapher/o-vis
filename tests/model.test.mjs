@@ -11,6 +11,7 @@ import { fitScan } from '../src/scan/dem.ts'
 import { isolines } from '../src/scan/isolines.ts'
 import { adjustHeights, extent, heightAt, raceDimensions, sampleRaceGrid } from '../src/scan/model.ts'
 import { buildTerrain } from '../src/builder.ts'
+import { initial } from '../src/scan/setup.ts'
 import { features, surface } from '../src/scan/terrain.ts'
 import { sampleGrid, sampleTransform } from '../demo/geometry.ts'
 import { replaySurface } from '../src/scan/replay-surface.ts'
@@ -69,11 +70,20 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
   const transform = sampleTransform(race.mapToWorld)
   const dem = sampleGrid(raw)
   const toPage = (x, z) => pageAt(transform, x, z)
-  const model = await buildTerrain({
-    image, transform, grid: dem, ...raceDimensions(transform), interval: 5, sensitivity: .5, edits: [], invert: false,
-  })
+  const crop = { x: 0, y: 0, width: scan.width, height: scan.height }
+  const { settings } = initial({ crop, dpi: 518 }, 1, 7500)
+  assert.equal(settings.sensitivity, 'auto')
+  const model = await buildTerrain({ ...settings, image, transform, grid: dem })
+  assert.ok(model.sensitivity >= 0 && model.sensitivity <= 1)
   await t.test('GPX registration uses only overprinted circles and track samples, even without the start', () => {
     const circles = courseCircles(model.course, image.width, image.height)
+    const controls = race.controls.slice(1, -1)
+    assert.equal(circles.length, controls.length)
+    for (const [x, z] of controls) {
+      const { u, v } = toPage(x, z)
+      assert.ok(circles.some(p => Math.hypot((p.u - u) * image.width, (p.v - v) * image.height) < 2),
+        `missing control near (${u}, ${v})`)
+    }
     // Undo the sample's local conversion from scripts/prepare.py. The fit
     // receives neither the official splits nor the known control positions.
     const points = race.track.map(([x, z]) => ({ lat: 36.3173 - z / 110970, lon: 127.3635 + x / 89800, segment: 0 }))

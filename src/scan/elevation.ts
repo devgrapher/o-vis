@@ -1,5 +1,6 @@
 import { maxStrokeFor, traceContours } from './contours.ts'
 import { contourSamples, guidedContours, levelContours } from './contour-height.ts'
+import type { Settings } from './model.ts'
 
 // Before thinning, look for tan road fills and antialiasing along black
 // edges. Keep the context immutable while removing candidates from the mask.
@@ -67,8 +68,12 @@ function removePavementAndEdges(mask: Uint8Array, pixels: Uint8ClampedArray, wid
   }
 }
 
-// Pixel and grid indices both start at the top left. Heights and contour
-// intervals are metres. Vertical exaggeration belongs to the renderer.
+// Keep orange-brown ink diluted by green. Upper bounds exclude golden clearings and pale paper.
+function isBrown(r: number, g: number, b: number, sensitivity: number) {
+  return r > 60 && r < 219 + sensitivity * 28 && g < 166 + sensitivity * 52 &&
+    r - g > 25 - sensitivity * 22 && g - b > 17 - sensitivity * 14 && r - b > 69 - sensitivity * 50
+}
+
 function contourMask(pixels: Uint8ClampedArray, width: number, height: number, sensitivity: number) {
   const mask = new Uint8Array(width * height)
   const size = Math.max(width, height)
@@ -76,11 +81,7 @@ function contourMask(pixels: Uint8ClampedArray, width: number, height: number, s
   const maxStroke = maxStrokeFor(width, height)
   for (let i = 0; i < mask.length; i++) {
     const r = pixels[4 * i], g = pixels[4 * i + 1], b = pixels[4 * i + 2]
-    // Keep the orange-brown ink, including diluted edges on printed green.
-    // The upper bounds exclude golden clearings and pale paper.
-    if (pixels[4 * i + 3] >= 128 && r > 60 && r < 219 + sensitivity * 28 &&
-        g < 166 + sensitivity * 52 && r - g > 25 - sensitivity * 22 &&
-        g - b > 17 - sensitivity * 14 && r - b > 69 - sensitivity * 50) mask[i] = 1
+    if (pixels[4 * i + 3] >= 128 && isBrown(r, g, b, sensitivity)) mask[i] = 1
   }
 
   removePavementAndEdges(mask, pixels, width, height)
@@ -116,7 +117,34 @@ function contourMask(pixels: Uint8ClampedArray, width: number, height: number, s
       for (let i = 0; i < length; i++) mask[queue[i]] = 0
     } else count += length
   }
-  return { contours: mask, coverage: count / mask.length, maxStroke }
+  return { contours: mask, coverage: count / mask.length, maxStroke, sensitivity }
+}
+
+function detectContours(pixels: Uint8ClampedArray, width: number, height: number, setting: Settings['sensitivity']) {
+  if (setting !== 'auto') return contourMask(pixels, width, height, setting)
+
+  // Only surviving strokes vote. A faded scan needs a wider colour range,
+  // but chasing the palest edges also picks up road fills and paper noise.
+  const probe = contourMask(pixels, width, height, 1)
+  const bins = new Uint32Array(11)
+  let total = 0
+  for (let i = 0; i < probe.contours.length; i++) {
+    if (!probe.contours[i]) continue
+    const r = pixels[4 * i], g = pixels[4 * i + 1], b = pixels[4 * i + 2]
+    let bin = 0
+    while (bin < 10 && !isBrown(r, g, b, bin / 10)) bin++
+    bins[bin]++
+    total++
+  }
+  // Use the lowest decile retaining 80% of the candidate colours. Recheck
+  // connectivity after narrowing the range, including on a blank probe.
+  if (!total) return contourMask(pixels, width, height, .5)
+  let retained = 0
+  for (let bin = 0; bin < 10; bin++) {
+    retained += bins[bin]
+    if (retained >= .8 * total) return contourMask(pixels, width, height, bin / 10)
+  }
+  return probe
 }
 
 // One crossing per run of ink, regardless of the width of an index contour.
@@ -234,9 +262,9 @@ function relativeHeight(slope: Float32Array, cols: number, rows: number, source:
 }
 
 export function recoverElevation(pixels: Uint8ClampedArray, width: number, height: number,
-                                 cols: number, rows: number, interval: number, sensitivity: number,
+                                 cols: number, rows: number, interval: number, setting: Settings['sensitivity'],
                                  dem?: Float32Array) {
-  const { contours, coverage, maxStroke } = contourMask(pixels, width, height, sensitivity)
+  const { contours, coverage, maxStroke, sensitivity } = detectContours(pixels, width, height, setting)
   // Without a cross-contour direction keep the scan's relief. Only the
   // visible area sets the datum, so cropped margins cannot shift the map.
   function withDatum(scan: Float32Array) {
@@ -253,7 +281,7 @@ export function recoverElevation(pixels: Uint8ClampedArray, width: number, heigh
   }
   if (!coverage) {
     const scanHeights = new Float32Array(cols * rows)
-    return { contours, coverage, heights: withDatum(scanHeights), scanHeights }
+    return { contours, coverage, sensitivity, heights: withDatum(scanHeights), scanHeights }
   }
   // Smooth the contour density before integrating from a low point.
   const radius = Math.max(1, Math.round(Math.max(cols, rows) * .006))
@@ -271,5 +299,5 @@ export function recoverElevation(pixels: Uint8ClampedArray, width: number, heigh
   const samples = contourSamples(lines, blue, width, height, cols, rows)
   const scanHeights = levelContours(relativeHeight(slope, cols, rows, source), cols, interval, samples)
   const guided = dem && guidedContours(dem, scanHeights, cols, rows, interval, samples)
-  return { contours, coverage, scanHeights, heights: guided ?? withDatum(scanHeights) }
+  return { contours, coverage, sensitivity, scanHeights, heights: guided ?? withDatum(scanHeights) }
 }

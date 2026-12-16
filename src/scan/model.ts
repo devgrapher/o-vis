@@ -10,7 +10,7 @@ export interface Settings {
   widthM: number
   heightM: number
   interval: number
-  sensitivity: number
+  sensitivity: number | 'auto'
   dem?: File
   edits: Edit[]
   invert: boolean
@@ -47,6 +47,8 @@ export interface Model {
   rows: number
   reference?: Float32Array
   scanHeights?: Float32Array
+  /** Effective contour sensitivity. Replay archives omit the analysis settings. */
+  sensitivity?: number
   residual?: number
   heights: Float32Array
   ground: Raster

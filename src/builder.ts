@@ -13,7 +13,9 @@ function validate(job: Job) {
       data.length !== 4 * width * height) {
     throw new Error('분석용 지도의 RGBA 데이터와 크기(한 변 2~2048픽셀)를 확인하세요.')
   }
-  if (!(interval > 0 && interval <= 100 && sensitivity >= 0 && sensitivity <= 1)) {
+  const validSensitivity = sensitivity === 'auto' ||
+    (typeof sensitivity === 'number' && sensitivity >= 0 && sensitivity <= 1)
+  if (!(interval > 0 && interval <= 100) || !validSensitivity) {
     throw new Error('등고선 간격과 감도를 확인하세요.')
   }
   const inside = ({ u, v }: Point) => u >= 0 && u <= 1 && v >= 0 && v <= 1
@@ -63,12 +65,15 @@ export async function buildTerrain(job: Job, progress: (status: string) => void 
   const course = new Uint8Array(width * height)
   for (let i = 0; i < course.length; i++) {
     const r = data[4 * i], g = data[4 * i + 1], b = data[4 * i + 2]
-    if (data[4 * i + 3] > 120 && r > g + 28 && b > g + 12 && b > r * .53) {
+    // A purple stroke over green loses red contrast. Admit these faint
+    // samples only when blue doesn't dominate, to keep waterways out.
+    const purple = r > g + 28 || (r > g + 10 && b < r + 45)
+    if (data[4 * i + 3] > 120 && purple && b > g + 12 && b > r * .53) {
       course[i] = Math.min(255, 3 * (r - g))
     }
   }
   return {
     widthM, heightM, cols, rows, reference, residual: fit?.errorM, heights, scanHeights, ground, objects: cover.objects,
-    course, coverage: elevation.coverage, contours: elevation.contours,
+    course, coverage: elevation.coverage, contours: elevation.contours, sensitivity: elevation.sensitivity,
   }
 }

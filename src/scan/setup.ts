@@ -1,4 +1,4 @@
-import type { ElevationGrid, Settings } from './model'
+import type { ElevationGrid, Model, Settings } from './model'
 import type { GpsOrigin } from './dem'
 import type { Transform } from './registration'
 import type { Scan } from './input'
@@ -26,7 +26,7 @@ export function initial(scan: Scan, factor: number, ratio = 10000): Project {
     scan, factor, ratio,
     settings: {
       ...printedDimensions(scan.crop, factor, ratio, scan.dpi),
-      interval: 5, sensitivity: .5, edits: [], invert: false,
+      interval: 5, sensitivity: 'auto', edits: [], invert: false,
     },
   }
 }
@@ -40,9 +40,12 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
   const error = form.querySelector<HTMLElement>('#setting-error')!
   const ratio = input('ratio'), title = input('title'), dpi = input('dpi')
   const interval = input('interval'), sense = input('sensitivity')
+  const auto = input('auto-sensitivity')
+  const senseValue = form.querySelector<HTMLOutputElement>('#sense-value')!
   const clear = form.querySelector<HTMLButtonElement>('#clear-crop')!
   let current: Project | undefined
   let registered: { widthM: number, heightM: number } | undefined
+  let detected: number | undefined
   let crop: Scan['crop']
   let reset = true
   let start: { x: number, y: number } | undefined
@@ -64,9 +67,13 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
   }
   form.querySelector<HTMLButtonElement>('#remove-track')!.onclick = () => selectTrack()
 
+  function sameCrop(original: Scan['crop']) {
+    return crop.x === original.x && crop.y === original.y && crop.width === original.width && crop.height === original.height
+  }
+
   function dimensions() {
     if (!current) return { widthM: 0, heightM: 0 }
-    if (registered && JSON.stringify(crop) === JSON.stringify(current.scan.crop)) return registered
+    if (registered && sameCrop(current.scan.crop)) return registered
     return printedDimensions(crop, current.factor, ratio.valueAsNumber, dpi.valueAsNumber)
   }
 
@@ -89,8 +96,12 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
     }
     const { widthM, heightM } = dimensions()
     form.querySelector('#dimensions')!.textContent = Number.isFinite(widthM) ? '약 ' + Math.round(widthM) + ' × ' + Math.round(heightM) + ' m' : ''
-    sense.style.setProperty('--pct', sense.value + '%')
-    form.querySelector('#sense-value')!.textContent = sense.value + '%'
+    const estimate = detected !== undefined && sameCrop(current.scan.crop) ? Math.round(detected * 100) + '%' : ''
+    const manual = sense.value + '%'
+    sense.hidden = auto.checked
+    sense.style.setProperty('--pct', manual)
+    sense.setAttribute('aria-valuetext', manual)
+    senseValue.value = auto.checked ? estimate : manual
   }
 
   function point(e: PointerEvent) {
@@ -134,9 +145,9 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
       error.textContent = '실제 지도 크기가 10m~100km 범위인지 축척과 DPI를 확인하세요.'
       return
     }
-    const changed = JSON.stringify(crop) !== JSON.stringify(current.scan.crop)
-    const settings = {
-      ...current.settings, interval: interval.valueAsNumber, sensitivity: sense.valueAsNumber / 100,
+    const changed = !sameCrop(current.scan.crop)
+    const settings: Settings = {
+      ...current.settings, interval: interval.valueAsNumber, sensitivity: auto.checked ? 'auto' : sense.valueAsNumber / 100,
       ...printedDimensions(crop, current.factor, ratio.valueAsNumber, dpi.valueAsNumber),
     }
     if (changed) {
@@ -158,12 +169,13 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
     build(next, reset || changed, track)
   }
   dialog.onclose = () => { current = undefined; selectTrack() }
-  return (project: Project, fresh: boolean, dimensions?: { widthM: number, heightM: number }, gpx?: File) => {
+  return (project: Project, { model, gpx }: { model?: Model, gpx?: File }) => {
     current = project
-    form.querySelector<HTMLElement>('#setup-track')!.hidden = !fresh
+    form.querySelector<HTMLElement>('#setup-track')!.hidden = !!model
     selectTrack(gpx)
-    registered = dimensions
-    reset = fresh
+    const calibrated = project.transform || project.settings.edits.some(e => e.kind === 'tie')
+    registered = model && calibrated ? { widthM: model.widthM, heightM: model.heightM } : undefined
+    reset = !model
     const { canvas } = project.scan
     crop = project.scan.crop
     const scale = 680 / Math.max(canvas.width, canvas.height)
@@ -173,7 +185,11 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
     ratio.value = String(project.ratio)
     dpi.value = String(project.scan.dpi)
     interval.value = String(project.settings.interval)
-    sense.value = String(project.settings.sensitivity * 100)
+    const { sensitivity } = project.settings
+    auto.checked = sensitivity === 'auto'
+    detected = auto.checked ? model?.sensitivity : undefined
+    const manual = sensitivity === 'auto' ? detected ?? .5 : sensitivity
+    sense.value = String(Math.round(manual * 100))
     error.textContent = ''
     form.querySelector('#crop-help')!.textContent = '드래그로 범례와 여백을 잘라내고 실제 축척과 DPI를 확인하세요.' +
       (registered ? ' 연결된 지도는 기준점 사이 거리로 크기를 정합니다.' : '') +
