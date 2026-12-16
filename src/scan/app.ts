@@ -139,10 +139,10 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     const anchored = project.settings.edits.some(e => e.kind === 'height')
     get('range-label').textContent = assisted || anchored ? '추정 고도' : '상대 높이'
     get('range').textContent = Math.round(min) + ' – ' + Math.round(max) + ' m'
-    get('method').textContent = base ? '표고 자료 원본' : anchored ? '지도 기준점 우선' :
-      !model.coverage ? assisted ? '표고 자료' : '등고선 없음' : assisted ? '지도 등고선 우선' : '지도 등고선'
+    get('method').textContent = base ? '표고 자료 원본' : anchored ? '입력 고도 우선' :
+      !model.coverage ? assisted ? '표고 자료' : '등고선 없음' : assisted ? '표고 + 등고선' : '지도 등고선'
     const warning = !model.coverage ? '갈색 등고선을 찾지 못했습니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
-      !assisted && !anchored ? '스캔에서 추정한 높이입니다. 지도에 적힌 고도를 직접 보정에서 지정하세요.' : ''
+      !assisted && !anchored ? '등고선만으로 추정해 능선과 계곡이 뒤집힐 수 있습니다. 표고 자료와 비교하거나 기준 고도를 입력하세요.' : ''
     get('warning').textContent = warning
     get('warning').hidden = !warning
     return { ...options(), layer, heights }

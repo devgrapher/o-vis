@@ -116,6 +116,24 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
   }
   t.diagnostic(`Scan ink ${(coverage * 100).toFixed(2)}%, scan-only range ${extent(scanHeights).max.toFixed(1)} m, guided ${min.toFixed(1)}–${max.toFixed(1)} m, ${grid.index.count / 3} triangles, ${objects.length / 6} objects`)
 
+  await t.test('Dosolsan keeps the western spur and the descent from control 13 to 14', () => {
+    // On the 3000 × 6000 course image, A and B share an index contour.
+    // From B to D there are ten 5 m intervals down the adjacent slope.
+    const at = (grid, x) => heightAt(grid, cols, rows, x / 3000, 2843 / 6000)
+    close(at(heights, 356), at(heights, 420), 1)
+    const drop = grid => at(grid, 420) - at(grid, 610)
+    assert.ok(drop(heights) > drop(reference) + 10)
+    close(drop(heights), 50, 7.5)
+    assert.ok(heights.every((h, i) => Math.abs(h - reference[i]) <= 10.001))
+
+    const punch = n => {
+      const [x, z, altitude] = race.track[race.splits[n]]
+      const { u, v } = toPage(x, z)
+      return heightAt(heights, cols, rows, u, v) - altitude
+    }
+    close(punch(13) - punch(14), 0, 5)
+  })
+
   await t.test('the full replay follows the selected scan at every timed GPS sample and course symbol', () => {
     const route = race.track.slice(0, race.splits.at(-1) + 1)
     assert.equal(route.length, 4207)

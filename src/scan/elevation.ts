@@ -160,92 +160,52 @@ function relativeHeight(slope: Float32Array, cols: number, rows: number, source:
   return heights
 }
 
-// Integrate signed rises by least squares over the whole sheet. A multigrid
-// V-cycle corrects long slopes as well as local changes. Only differences
-// between neighbours are constrained, so the datum can be set afterwards.
-function integrate(h: Float32Array, rhs: Float32Array, cols: number, rows: number) {
-  function relax(passes: number) {
-    for (let pass = 0; pass < passes; pass++) {
-      for (let i = 0; i < h.length; i++) {
-        const x = i % cols
-        let sum = rhs[i], count = 0
-        if (x) { sum += h[i - 1]; count++ }
-        if (x < cols - 1) { sum += h[i + 1]; count++ }
-        if (i >= cols) { sum += h[i - cols]; count++ }
-        if (i < h.length - cols) { sum += h[i + cols]; count++ }
-        h[i] = sum / count
-      }
-    }
-  }
-  if (Math.min(cols, rows) <= 3) {
-    // Solve the mean along a narrow strip directly, including panoramic crops.
-    const length = Math.max(cols, rows), width = Math.min(cols, rows)
-    let rise = 0, level = 0
-    for (let a = 0; a < length; a++) {
-      for (let b = 0; b < width; b++) {
-        const i = cols >= rows ? b * cols + a : a * cols + b
-        rise -= rhs[i] / width
-        h[i] = level
-      }
-      level += rise
-    }
-    relax(10)
-    return
-  }
-  relax(3)
-  const w = Math.ceil(cols / 2), d = Math.ceil(rows / 2)
-  const residual = new Float32Array(w * d)
-  for (let i = 0; i < h.length; i++) {
-    const x = i % cols, z = Math.floor(i / cols)
-    let r = rhs[i]
-    if (x) r += h[i - 1] - h[i]
-    if (x < cols - 1) r += h[i + 1] - h[i]
-    if (z) r += h[i - cols] - h[i]
-    if (z < rows - 1) r += h[i + cols] - h[i]
-    residual[(z >> 1) * w + (x >> 1)] += r
-  }
-  const correction = new Float32Array(w * d)
-  integrate(correction, residual, w, d)
-  // Cell-centred interpolation from the four nearest coarse samples.
-  for (let i = 0; i < h.length; i++) {
-    const x = i % cols, z = Math.floor(i / cols)
-    const u = x >> 1, v = z >> 1
-    const a = Math.min(w - 1, Math.max(0, u + (x % 2 ? 1 : -1)))
-    const b = Math.min(d - 1, Math.max(0, v + (z % 2 ? 1 : -1)))
-    h[i] += (9 * correction[v * w + u] + 3 * correction[v * w + a]
-      + 3 * correction[b * w + u] + correction[b * w + a]) / 16
-  }
-  relax(3)
-}
-
-function guidedHeight(dem: Float32Array, scan: Float32Array, gx: Float32Array, gz: Float32Array,
+// Fit a local correction to the DEM. Each edge with contour evidence asks
+// for the difference between the printed rise and the actual DEM rise.
+// A level edge has no direction. Never infer one from the scan's low point.
+function guidedHeight(dem: Float32Array, gx: Float32Array, gz: Float32Array,
                       cols: number, rows: number, interval: number) {
-  // A neighbourhood with at least half a crossing on average takes its
-  // entire rise from the scan. Elsewhere fade into the DEM's local slope.
-  const support = gx.map((x, i) => x + gz[i])
-  const radius = Math.ceil(.06 * Math.max(cols, rows))
-  blur(support, cols, rows, radius)
-  const direction = dem.slice()
-  blur(direction, cols, rows, Math.max(1, Math.round(Math.max(cols, rows) * .005)))
   const rhs = new Float32Array(dem.length)
   function edge(i: number, j: number, field: Float32Array) {
-    const reference = dem[j] - dem[i]
-    const confidence = Math.min(1, 2 * radius * (support[i] + support[j]))
-    const sign = Math.sign(direction[j] - direction[i] || scan[j] - scan[i])
-    const rise = sign * interval * (field[i] + field[j]) / 2
-    const target = confidence * rise + (1 - confidence) * reference
-    rhs[i] -= target
-    rhs[j] += target
+    const rise = dem[j] - dem[i]
+    const count = (field[i] + field[j]) / 2
+    if (!count || !rise) return
+    // Fade out sparse ink and slopes that disagree by more than a factor of two.
+    const printed = Math.sign(rise) * interval * count
+    const ratio = rise / printed
+    const weight = Math.min(1, count * 4, 2 * ratio, 2 / ratio)
+    const residual = weight * (printed - rise)
+    rhs[i] -= residual
+    rhs[j] += residual
   }
+  const anchor = new Float32Array(dem.length)
   for (let i = 0; i < dem.length; i++) {
     if (i % cols < cols - 1) edge(i, i + 1, gx)
     if (i < dem.length - cols) edge(i, i + cols, gz)
+    // A screened Poisson solve damps offsets over two cells on blank paper.
+    // Allow a longer slope on dense contours (one crossing per two cells).
+    const density = gx[i] ** 2 + gz[i] ** 2
+    const radius = 2 + 24 * Math.min(1, 4 * density)
+    anchor[i] = 1 / (radius * radius)
   }
-  const heights = new Float32Array(dem.length)
-  for (let cycle = 0; cycle < 5; cycle++) integrate(heights, rhs, cols, rows)
-  const offset = dem.reduce((sum, value, i) => sum + value - heights[i], 0) / dem.length
-  for (let i = 0; i < heights.length; i++) heights[i] += offset
-  return heights
+
+  // Projected successive over-relaxation. Even badly registered ink can
+  // displace a sample by at most two contour intervals before manual edits.
+  const correction = new Float32Array(dem.length)
+  const limit = 2 * interval
+  for (let pass = 0; pass < 64; pass++) {
+    for (let i = 0; i < dem.length; i++) {
+      const x = i % cols
+      let sum = rhs[i], weight = anchor[i]
+      if (x) { sum += correction[i - 1]; weight++ }
+      if (x < cols - 1) { sum += correction[i + 1]; weight++ }
+      if (i >= cols) { sum += correction[i - cols]; weight++ }
+      if (i < dem.length - cols) { sum += correction[i + cols]; weight++ }
+      const next = correction[i] + 1.8 * (sum / weight - correction[i])
+      correction[i] = Math.max(-limit, Math.min(limit, next))
+    }
+  }
+  return dem.map((height, i) => height + correction[i])
 }
 
 export function recoverElevation(pixels: Uint8ClampedArray, width: number, height: number,
@@ -258,20 +218,27 @@ export function recoverElevation(pixels: Uint8ClampedArray, width: number, heigh
   }
   const gx = crossings(contours, width, height, cols, rows, maxStroke, false)
   const gz = crossings(contours, width, height, cols, rows, maxStroke, true)
+  function smooth(raw: Float32Array, vertical: boolean, radius: number) {
+    const field = raw.slice()
+    blur(field, cols, rows, radius)
+    bridge(field, cols, rows, vertical)
+    blur(field, cols, rows, radius)
+    return field
+  }
+  // The scan-only comparison needs wider smoothing because it integrates
+  // all the way from a low point. Preserve short slopes for DEM refinement.
   const radius = Math.max(1, Math.round(Math.max(cols, rows) * .006))
-  for (const field of [gx, gz]) {
-    blur(field, cols, rows, radius)
-    bridge(field, cols, rows, field === gz)
-    blur(field, cols, rows, radius)
-  }
-  const slope = gx.map((dx, i) => interval * Math.hypot(dx, gz[i]))
+  const sx = smooth(gx, false, radius), sz = smooth(gz, true, radius)
+  const slope = sx.map((dx, i) => interval * Math.hypot(dx, sz[i]))
   const source = lowPoint(pixels, contours, width, height, cols, rows)
-  const heights = relativeHeight(slope, cols, rows, source)
-  if (dem && dem.some(h => h !== dem[0])) {
-    return { contours, coverage, scanHeights: heights, heights: guidedHeight(dem, heights, gx, gz, cols, rows, interval) }
+  const scanHeights = relativeHeight(slope, cols, rows, source)
+  if (!dem) return { contours, coverage, heights: scanHeights, scanHeights }
+  if (dem.some(h => h !== dem[0])) {
+    const dx = radius === 1 ? sx : smooth(gx, false, 1)
+    const dz = radius === 1 ? sz : smooth(gz, true, 1)
+    return { contours, coverage, scanHeights, heights: guidedHeight(dem, dx, dz, cols, rows, interval) }
   }
-  if (!dem) return { contours, coverage, heights, scanHeights: heights }
   // A flat DEM supplies a datum but no slope information.
-  const offset = dem[0] - heights.reduce((sum, h) => sum + h, 0) / heights.length
-  return { contours, coverage, scanHeights: heights, heights: heights.map(h => h + offset) }
+  const offset = dem[0] - scanHeights.reduce((sum, h) => sum + h, 0) / scanHeights.length
+  return { contours, coverage, scanHeights, heights: scanHeights.map(h => h + offset) }
 }

@@ -55,7 +55,7 @@ export async function buildTerrain(job: Job, progress: (status: string) => void 
     reference = sampleRaceGrid(transform ?? [widthM, 0, -widthM / 2, 0, heightM, -heightM / 2], grid, cols, rows)
   }
 
-  progress('등고선에서 높낮이를 추정하는 중')
+  progress(reference ? '기본 지형을 등고선으로 보정하는 중' : '등고선에서 높낮이를 추정하는 중')
   const elevation = recoverElevation(data, width, height, cols, rows, interval, sensitivity, reference)
   const heights = adjustHeights(elevation.heights, cols, rows, widthM / heightM, invert, edits)
   const scanHeights = reference && adjustHeights(elevation.scanHeights, cols, rows, widthM / heightM, invert, edits)
