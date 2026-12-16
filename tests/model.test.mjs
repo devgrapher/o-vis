@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { createCanvas, loadImage } from '@napi-rs/canvas'
+import { Mesh, MeshBasicMaterial, OrthographicCamera, Raycaster, Vector3 } from 'three'
+import { adjustHeights, alignSample, extent, heightAt, paint, raceDimensions, sampleRaceGrid } from '../src/scan/model.ts'
+import { recoverElevation } from '../src/scan/elevation.ts'
+import { classifyCover, generateCover, Cover } from '../src/scan/cover.ts'
+import { features, surface } from '../src/scan/terrain.ts'
+import { sampleTransform } from '../src/scan/registration.ts'
+import { replaySurface } from '../src/scan/replay-surface.ts'
+import { defaults, forReplay, relativeHeights, selectedHeights } from '../src/scan/workspace.ts'
+import { Director } from '../src/camera.ts'
+import { Race } from '../src/race.ts'
+
+const close = (actual, expected, tolerance = .001) =>
+  assert.ok(Math.abs(actual - expected) < tolerance, `${actual} ≠ ${expected}`)
+
+test('rotated manual registration samples east and south in metres on the local race DEM', () => {
+  const dem = Uint16Array.from({ length: 481 ** 2 }, (_, i) => 1000 + i % 481 + 10 * Math.floor(i / 481))
+  const transform = [0, -100, 30, 200, 0, -100]
+  assert.deepEqual(raceDimensions(transform), { widthM: 200, heightM: 100 })
+  const reference = sampleRaceGrid(transform, dem, 3, 3)
+  close(reference[0], 354.3)
+  close(reference[2], 374.3)
+  close(reference[4], 363.8)
+  close(reference[8], 373.3)
+})
+
+test('race DEM includes the exact boundary but skips pages with even one corner outside', () => {
+  const dem = new Uint16Array(481 ** 2).fill(800)
+  const full = [4800, 0, -2400, 0, 4800, -2400]
+  assert.deepEqual([...sampleRaceGrid(full, dem, 2, 2)], [80, 80, 80, 80])
+  // Top left and bottom right fit, the top right corner exceeds the eastern edge.
+  const partial = [100, -100, 2350, 100, 100, -100]
+  assert.equal(sampleRaceGrid(partial, dem, 10, 10), undefined)
+  assert.throws(() => sampleRaceGrid(full, new Uint16Array(1), 2, 2), /크기/)
+})
+
+test('printed heights take precedence over the base and inversion at sub-grid locations', () => {
+  const base = Float32Array.from({ length: 20 * 30 }, (_, i) => 478 + i % 20)
+  const anchors = [
+    { kind: 'height', point: { u: .21, v: .057 }, meters: 203.1 },
+    { kind: 'height', point: { u: .728, v: .619 }, meters: 160 },
+    { kind: 'height', point: { u: 1, v: 1 }, meters: 149 },
+  ]
+  for (const invert of [true, false]) {
+    const grid = adjustHeights(base, 20, 30, .67, invert, anchors)
+    for (const a of anchors) close(heightAt(grid, 20, 30, a.point.u, a.point.v), a.meters)
+    const single = adjustHeights(base, 20, 30, .67, invert, anchors.slice(0, 1))
+    close(single[19] - single[0], invert ? -19 : 19)
+  }
+  assert.equal(base[0], 478)
+})
+
+test('brush connects samples and clips strokes exactly at the raster boundaries', () => {
+  const data = new Uint8Array(200).fill(Cover.Forest)
+  paint(data, 20, 10, [
+    { kind: 'paint', points: [{ u: 0, v: 0 }, { u: 1, v: 0 }], radius: .1, cover: Cover.Path },
+    { kind: 'paint', points: [{ u: 0, v: 1 }], radius: .1, cover: Cover.Open },
+  ])
+  assert.ok(data.slice(0, 60).every(c => c === Cover.Path))
+  assert.equal(data[180], Cover.Open)
+  assert.equal(data[179], Cover.Forest)
+  assert.equal(data[199], Cover.Forest)
+})
+
+test('Dosolsan scan, elevation and course align on the same visible mesh under rotation and zoom', async t => {
+  const scan = await loadImage('public/data/course.webp')
+  const ctx = createCanvas(1024, 2048).getContext('2d')
+  ctx.drawImage(scan, 0, 0, 1024, 2048)
+  const { data, width, height } = ctx.getImageData(0, 0, 1024, 2048)
+  const race = JSON.parse(readFileSync('public/data/race.json', 'utf8'))
+  const file = readFileSync('public/data/height.bin')
+  const raw = new Uint16Array(file.buffer, file.byteOffset, file.byteLength / 2)
+  const cols = 222, rows = 446
+  const { reference, widthM, heightM, toPage } = alignSample(race.mapToWorld, raw, cols, rows)
+  close(widthM, 1104, 1)
+  close(heightM, 2227, 1)
+  close(heightAt(reference, cols, rows, .2, .34), 197, 2)
+  close(heightAt(reference, cols, rows, .75, .9), 61, 2)
+  const { heights, scanHeights, coverage } = recoverElevation(data, width, height, cols, rows, 5, .5, reference)
+  assert.ok(coverage > .04 && coverage < .3)
+  assert.ok(heights.every(Number.isFinite))
+  assert.ok(scanHeights.every(Number.isFinite))
+  const { min, max } = extent(heights)
+  assert.ok(max - min > 80 && max - min < 350)
+  assert.ok(extent(scanHeights).max > 60)
+  const { ground, objects } = generateCover(classifyCover(data, width, height), width, height, widthM, heightM)
+  const model = { widthM, heightM, cols, rows, ground: { data: ground, width, height }, objects, reference, heights, scanHeights }
+  const { grid, y } = surface(model, heights, 1.5)
+  const { trees, landmarks } = features(model, y)
+  const count = (group) => group.children.reduce((sum, item) => sum + item.count, 0)
+  assert.ok(count(trees) > 10000 && count(landmarks) > 30)
+  const mesh = new Mesh(grid, new MeshBasicMaterial())
+  const camera = new OrthographicCamera(-1400, 1400, 900, -900, 1, 12000)
+  const ray = new Raycaster()
+  const { u, v } = toPage(...race.controls[11])
+  close(u, 291.07 / 750)
+  close(v, 834.79 / 1500)
+  const point = new Vector3((u - .5) * widthM, heightAt(y, cols, rows, u, v), (v - .5) * heightM)
+  for (const yaw of [0, 1.17, -1.88]) {
+    camera.position.setFromSphericalCoords(6500, .5, yaw).add(point)
+    camera.lookAt(point)
+    camera.zoom = yaw === 0 ? 1 : 6
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    ray.setFromCamera(point.clone().project(camera), camera)
+    const hit = ray.intersectObject(mesh)[0]
+    close(hit.uv.x, u)
+    close(1 - hit.uv.y, v)
+    close(hit.point.y, point.y)
+  }
+  t.diagnostic(`Scan ink ${(coverage * 100).toFixed(2)}%, scan-only range ${extent(scanHeights).max.toFixed(1)} m, guided ${min.toFixed(1)}–${max.toFixed(1)} m, ${grid.index.count / 3} triangles, ${objects.length / 6} objects`)
+
+  await t.test('the full replay follows the selected scan at every timed GPS sample and course symbol', () => {
+    const transform = sampleTransform(race.mapToWorld)
+    const route = race.track.slice(0, race.splits.at(-1) + 1)
+    assert.equal(route.length, 4207)
+    assert.equal(race.controls.length, 17)
+    // Timing starts before the triangle. Only subsequent punches correspond
+    // to the printed control centres and the double finish circle.
+    for (let i = 1; i < race.controls.length; i++) {
+      const [x, z] = race.controls[i]
+      const [px, pz] = route[race.splits[i]]
+      assert.ok(Math.hypot(x - px, z - pz) < 10, `GPS offset at control ${i}`)
+    }
+    // Independent symbol centres measured on the 750 × 1500 print.
+    for (const [control, east, south] of [[2, 345.21, 145.31], [13, 232.36, 1013.5]]) {
+      const p = toPage(...race.controls[control])
+      close(p.u * 750, east, .01)
+      close(p.v * 1500, south, .01)
+    }
+    for (const selected of [heights, scanHeights]) {
+      const relative = selected === scanHeights
+      const replay = replaySurface(model, selected, transform, raw, 1.5, relative)
+      let datum, maxChange = 0
+      for (const [x, z] of [...route, ...race.controls]) {
+        assert.ok(replay.inside(x, z), `Outside the scan at ${x}, ${z}`)
+        const page = toPage(x, z)
+        const expected = heightAt(selected, cols, rows, page.u, page.v)
+        const actual = replay.terrain(x, z) / 1.5 + 60
+        datum ??= relative ? actual - expected : 0
+        close(actual, expected + datum)
+        maxChange = Math.max(maxChange, Math.abs(actual - heightAt(reference, cols, rows, page.u, page.v)))
+      }
+      assert.ok(maxChange > 5, 'the replay must include scan relief along the route')
+    }
+  })
+
+  await t.test('replay camera frames the course and follows the runner after changing the surface', () => {
+    const results = JSON.parse(readFileSync('public/data/standings.json', 'utf8'))
+    const event = new Race(race, raw, new Int16Array(), results.controls)
+    const director = new Director(event)
+    const time = event.data.splits[11]
+    const recorded = event.at(time)
+    const rank = event.standingAt(time)
+    const project = { scan: { sample: true, crop: { width, height } }, settings: { edits: [] } }
+    const map = forReplay({ model, project, matches: [], options: defaults }, race)
+    assert.equal(event.nextControl(time), 12)
+    assert.equal(defaults.source, 'guided')
+    assert.equal(selectedHeights(model, defaults.source), heights)
+    assert.equal(selectedHeights(model, 'scan'), scanHeights)
+    assert.equal(selectedHeights(model, 'dem'), reference)
+    const screen = (x, z) => new Vector3(x, event.terrain(x, z) + 2, z).project(director.camera)
+    for (const source of ['guided', 'scan', 'dem']) {
+      map.options = { ...defaults, source }
+      const relative = relativeHeights(map)
+      assert.equal(relative, source === 'scan')
+      const surface = replaySurface(model, selectedHeights(model, source), map.transform, raw, 1.5, relative)
+      event.terrain = surface.terrain
+      assert.deepEqual(event.at(time), recorded)
+      assert.deepEqual(event.standingAt(time), rank)
+      const leg = event.legVertices(12)
+      for (let i = 0; i < leg.length; i += 3) close(leg[i + 1], event.terrain(leg[i], leg[i + 2]) + 2)
+      for (const [w, h, top, bottom, right] of [
+        [1440, 900, 100, 695, 1440], [390, 844, 146, 605, 335], [720, 375, 54, 255, 668],
+      ]) {
+        director.resize(w, h, top, bottom, right)
+        director.reset('all')
+        director.update(0, 0, true)
+        const inFrame = (x, z) => {
+          const p = screen(x, z)
+          const px = (p.x + 1) * w / 2, py = (1 - p.y) * h / 2
+          assert.ok(Math.abs(p.z) <= 1 && px > 0 && px < right && py > top && py < bottom,
+            source + ' ' + w + '×' + h + ' projects to ' + px + ', ' + py)
+        }
+        for (const [x, z] of race.controls) inFrame(x, z)
+        director.reset('follow')
+        director.update(time, 0, true)
+        inFrame(recorded.x, recorded.z)
+        director.rotate(185, 30)
+        director.magnify(.6, time)
+        director.update(time, 0, true)
+        inFrame(recorded.x, recorded.z)
+      }
+    }
+    map.options = { ...defaults, source: 'scan' }
+    project.settings.edits.push({ kind: 'height', meters: 137, point: { u, v } })
+    assert.equal(relativeHeights(map), false)
+  })
+})

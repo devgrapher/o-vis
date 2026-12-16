@@ -1,6 +1,6 @@
 import {
-  BufferAttribute, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  PlaneGeometry, Scene, SRGBColorSpace, TextureLoader, WebGLRenderer,
+  BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Fog, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  Scene, SRGBColorSpace, TextureLoader, WebGLRenderer,
   AmbientLight, DirectionalLight, ConeGeometry, IcosahedronGeometry, InstancedMesh, Object3D, Group,
 } from 'three'
 import { Line2 } from 'three/addons/lines/Line2.js'
@@ -9,6 +9,11 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
 import { Director } from './camera'
 import { Race } from './race'
 import { Labels } from './labels'
+import { worldAt } from './scan/registration'
+import { replaySurface } from './scan/replay-surface'
+import { features } from './scan/terrain'
+import { mapCanvas } from './scan/texture'
+import { relativeHeights, selectedHeights, type ReplayMap } from './scan/workspace'
 
 function legMaterial(opacity: number) {
   return new LineMaterial({
@@ -23,7 +28,14 @@ export class TerrainView {
   private scene = new Scene()
   private mist = new Fog(0xe4ece1)
   private labels: Labels
-  private course?: Mesh
+  private terrain = new Group()
+  private overlay = new MeshLambertMaterial({
+    alphaTest: .4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    depthWrite: false,
+  })
+  private paper?: CanvasTexture
+  private ground?: CanvasTexture
+  private course = false
   private legs: Line2[] = []
   private normalLeg = legMaterial(.68)
   private activeLeg = legMaterial(1)
@@ -45,14 +57,14 @@ export class TerrainView {
     this.labels = new Labels(race, seek)
   }
 
-  private async texture(file: string) {
-    const texture = await new TextureLoader().loadAsync('./data/' + file + '.webp')
+  private texture(canvas: HTMLCanvasElement) {
+    const texture = new CanvasTexture(canvas)
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     return texture
   }
 
-  private addTrees() {
+  private addTrees(inside: (x: number, z: number) => boolean) {
     const trees = this.race.trees
     const foliage = new MeshLambertMaterial({ flatShading: true })
     const trunks = new InstancedMesh(new CylinderGeometry(.42, .55, 1, 5),
@@ -62,10 +74,11 @@ export class TerrainView {
     const palette = [0x28654c, 0x3c7651, 0x4e8855, 0x5e8b54, 0x77a454,
       0x689751, 0x4e854c, 0x719745, 0x5d8a4b, 0x488159].map(tint => new Color(tint))
     const tree = new Object3D()
-    pines.count = crowns.count = 0
+    trunks.count = pines.count = crowns.count = 0
     for (let i = 0; i < trees.length; i += 4) {
       const x = trees[i] / 10
       const z = trees[i + 1] / 10
+      if (inside(x, z)) continue
       const size = trees[i + 2] / 10
       const species = trees[i + 3]
       const pine = species < 4
@@ -74,7 +87,7 @@ export class TerrainView {
       tree.position.set(x, ground + size * .11, z)
       tree.scale.set(1, size * .5, 1)
       tree.updateMatrix()
-      trunks.setMatrixAt(i / 4, tree.matrix)
+      trunks.setMatrixAt(trunks.count++, tree.matrix)
       tree.position.y = ground + size * .52
       tree.rotation.y = i
       const radius = size * (pine ? .31 : .41)
@@ -84,35 +97,89 @@ export class TerrainView {
       mesh.setMatrixAt(mesh.count++, tree.matrix)
     }
     this.forest.add(trunks, pines, crowns)
-    this.scene.add(this.forest)
   }
 
-  async load() {
-    const mesh = new PlaneGeometry(4800, 4800, 480, 480)
-    mesh.rotateX(-Math.PI / 2)
-    const position = mesh.getAttribute('position')
-    for (let i = 0; i < position.count; i++) position.setY(i, this.race.elevation(this.race.heights[i]))
-    mesh.computeVertexNormals()
-    this.land.map = await this.texture('terrain')
-    this.scene.add(new Mesh(mesh, this.land))
-
-    const overlay = mesh.clone()
-    const uv = new Float32Array(position.count * 2)
-    for (let i = 0; i < position.count; i++) {
-      uv.set(this.race.mapUV(position.getX(i), position.getZ(i)), 2 * i)
-    }
-    overlay.setAttribute('uv', new BufferAttribute(uv, 2))
+  async load(map: ReplayMap) {
+    this.land.map = await new TextureLoader().loadAsync('./data/terrain.webp')
+    this.land.map.colorSpace = SRGBColorSpace
+    this.land.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     const light = new DirectionalLight(0xfffef9, 1.8)
     light.position.set(300, 600, -500)
-    this.scene.add(new AmbientLight(0xffffff, 1.92), light)
-    this.addTrees()
-    const paper = new MeshLambertMaterial({
-      transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-      depthWrite: false,
+    this.scene.add(new AmbientLight(0xffffff, 1.92), light, this.terrain, this.forest)
+    this.apply(map)
+    // A screen-width casing keeps the route readable over woodland and print.
+    this.outline = this.line(0xfffdf6, 1)
+    this.trail = this.line(0xff501d, 2)
+  }
+
+  private clearMap() {
+    this.ground?.dispose()
+    this.paper?.dispose()
+    for (const leg of this.legs) {
+      this.scene.remove(leg)
+      leg.geometry.dispose()
+    }
+    this.legs = []
+    this.route.dispose()
+    this.lastPartial = -1
+    this.terrain.traverse(mesh => {
+      if (mesh instanceof Mesh) mesh.geometry.dispose()
     })
-    this.course = new Mesh(overlay, paper)
-    this.course.visible = false
-    this.scene.add(this.course)
+    this.terrain.clear()
+    this.forest.traverse(mesh => {
+      if (mesh instanceof InstancedMesh) {
+        mesh.geometry.dispose()
+        mesh.material.dispose()
+        mesh.dispose()
+      }
+    })
+    this.forest.clear()
+  }
+
+  apply(map: ReplayMap) {
+    const { model, options, transform } = map
+    const surface = replaySurface(model, selectedHeights(model, options.source), transform,
+      this.race.heights, options.exaggeration, relativeHeights(map))
+    const mesh = new BufferGeometry()
+    mesh.setAttribute('position', new BufferAttribute(surface.positions, 3))
+    mesh.setAttribute('uv', new BufferAttribute(surface.uv, 2))
+    mesh.setIndex(new BufferAttribute(surface.indices, 1))
+    mesh.computeVertexNormals()
+    const overlay = new BufferGeometry()
+    overlay.setAttribute('position', mesh.getAttribute('position'))
+    overlay.setAttribute('normal', mesh.getAttribute('normal'))
+    overlay.setAttribute('uv', new BufferAttribute(surface.mapUV, 2))
+    overlay.setIndex(new BufferAttribute(surface.mapIndices, 1))
+    const sheet = new Mesh(overlay, this.overlay)
+    sheet.renderOrder = 1
+    const ground = mapCanvas(model, undefined, options.contours, options.course)
+    const paper = mapCanvas(model, map.original, options.contours, false)
+    this.clearMap()
+    this.race.terrain = surface.terrain
+    this.ground = this.texture(ground)
+    this.paper = this.texture(paper)
+    this.terrain.add(new Mesh(mesh, this.land), sheet)
+
+    // Local scan objects are centred on the page. The race uses east and south in metres.
+    const [a, b, c, d, e, f] = transform
+    const { widthM, heightM } = model
+    const cover = features(model, (u, v) => {
+      const { x, z } = worldAt(transform, u, v)
+      return surface.terrain(x, z)
+    })
+    const placed = new Group()
+    placed.matrixAutoUpdate = false
+    placed.matrix.set(
+      a / widthM, 0, b / heightM, c + (a + b) / 2,
+      0, 1, 0, 0,
+      d / widthM, 0, e / heightM, f + (d + e) / 2,
+      0, 0, 0, 1,
+    )
+    if (options.trees) this.addTrees(surface.inside)
+    cover.trees.visible = options.trees
+    cover.landmarks.visible = options.landmarks
+    placed.add(cover.trees, cover.landmarks)
+    this.forest.add(placed)
 
     for (let destination = 1; destination < this.race.data.controls.length; destination++) {
       const geometry = new LineGeometry().setPositions(this.race.legVertices(destination))
@@ -125,20 +192,12 @@ export class TerrainView {
     const vertices = this.race.data.track.slice(0, this.race.duration + 1)
       .flatMap(([x, z]) => [x, this.race.terrain(x, z) + 2, z])
     this.route.setPositions(vertices)
-    // A screen-width casing keeps the route readable when it crosses dark woodland or print.
-    this.outline = this.line(0xfffdf6, 1)
-    this.trail = this.line(0xff501d, 2)
-    this.resize()
+    this.showCourse(this.course)
   }
 
-  async showCourse(active: boolean) {
-    if (!this.course) return
-    const material = this.course.material as MeshLambertMaterial
-    if (active && !material.map) {
-      material.map = await this.texture('course')
-      material.needsUpdate = true
-    }
-    this.course.visible = active
+  showCourse(active: boolean) {
+    this.course = active
+    this.overlay.map = (active ? this.paper : this.ground)!
     this.forest.visible = !active
     for (const leg of this.legs) leg.visible = !active
     this.land.color.set(active ? 0xccccbe : 0xffffff)
@@ -201,7 +260,7 @@ export class TerrainView {
     this.outline.linewidth = 7.4 * factor
     this.trail.linewidth = 4.5 * factor
     this.renderer.render(this.scene, this.director.camera)
-    this.labels.draw(this.director.camera, this.width, this.height, time, pose.yaw, pose.range, !!this.course?.visible)
+    this.labels.draw(this.director.camera, this.width, this.height, time, pose.yaw, pose.range, this.course)
   }
 
   bindGestures(canvas: HTMLCanvasElement, change: () => void, getTime: () => number) {

@@ -20,7 +20,7 @@ export class Labels {
 
   constructor(private race: Race, seek: (time: number) => void) {
     const add = (element: HTMLElement, x: number, z: number, id = -1) => {
-      const anchor = new Vector3(x, race.terrain(x, z) + 2, z)
+      const anchor = new Vector3(x, 0, z)
       this.labels.push({ element, anchor, id })
       this.container.append(element)
     }
@@ -49,6 +49,7 @@ export class Labels {
   }
 
   resize(top: number, bottom: number, right: number) {
+    for (const { anchor } of this.labels) anchor.y = this.race.terrain(anchor.x, anchor.z) + 2
     this.top = top
     this.bottom = bottom
     this.right = right

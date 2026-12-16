@@ -49,15 +49,18 @@ export async function loadRace() {
 }
 
 export class Race {
+  readonly data: RaceData
+  readonly heights: Uint16Array
+  readonly trees: Int16Array
+  readonly results: (Result | null)[]
   readonly duration: number
   private distance: number[] = [0]
 
-  constructor(
-    readonly data: RaceData,
-    readonly heights: Uint16Array,
-    readonly trees: Int16Array,
-    readonly results: (Result | null)[],
-  ) {
+  constructor(data: RaceData, heights: Uint16Array, trees: Int16Array, results: (Result | null)[]) {
+    this.data = data
+    this.heights = heights
+    this.trees = trees
+    this.results = results
     this.duration = data.splits.at(-1)!
     // GPX is sampled once per second. Scale cumulative horizontal distance to the watch total.
     for (let i = 1; i <= this.duration; i++) {
@@ -147,30 +150,6 @@ export class Race {
     return vertices
   }
 
-  // The mesh is sampled in decimetres on a 10 m grid. Match its two triangles per cell.
-  terrain(x: number, z: number) {
-    const col = clamp(x / 10 + 240, 0, 479.9999)
-    const row = clamp(z / 10 + 240, 0, 479.9999)
-    const u = col % 1
-    const v = row % 1
-    const i = Math.floor(row) * 481 + Math.floor(col)
-    const h = this.heights
-    const centre = h[i + 1] * u + h[i + 481] * v
-    const value = u + v <= 1
-      ? centre + h[i] * (1 - u - v)
-      : h[i + 1] * (1 - v) + h[i + 481] * (1 - u) + h[i + 482] * (u + v - 1)
-    return this.elevation(value)
-  }
-
-  elevation(decimetres: number) {
-    return (decimetres / 10 - 60) * 1.8
-  }
-
-  mapUV(x: number, z: number) {
-    const [a, b, c, d, e, f] = this.data.mapToWorld
-    const det = a * e - b * d
-    const px = (e * (x - c) - b * (z - f)) / det
-    const py = (a * (z - f) - d * (x - c)) / det
-    return [px / 750, 1 - py / 1500]
-  }
+  // Bound to the currently displayed mesh so all overlays use the same height.
+  terrain!: (east: number, south: number) => number
 }

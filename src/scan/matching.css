@@ -1,0 +1,37 @@
+#matching .section-head button { min-height: 28px; }
+#matching p { margin: 8px 0 14px; }
+#matching .match-prompt { font-weight: 650; margin-bottom: 10px; }
+#matching .match-controls {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+#matching .match-controls button {
+  height: 36px;
+  font-size: 13px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+#matching .match-controls .placed { color: var(--green); background: #e2f1ea; }
+#matching .match-controls button[aria-pressed=true] {
+  color: white;
+  background: var(--green);
+  border-color: var(--green);
+}
+#matching .match-controls button:hover:not([disabled]) { border-color: var(--green); }
+#matching .match-controls button:last-child { color: #a04939; }
+#matching .match-count { font-size: 13px; color: var(--green); font-weight: 600; margin: 12px 0; }
+#matching .control { color: #215eac; }
+#matching .alert { color: #99571b; }
+@media (max-width: 820px), (max-height: 590px) {
+  #matching .match-controls { gap: 4px; }
+  #matching .match-controls button { height: 34px; font-size: 12px; }
+  #matching p { font-size: 12px; margin-block: 6px; }
+  #matching .section-head { padding-top: 6px; margin-bottom: 5px; }
+  #matching .match-count { margin: 8px 0; }
+  #matching .match-prompt {
+    position: sticky; top: 0; z-index: 1;
+    background: white; padding-block: 5px; margin-bottom: 3px; font-size: 13px;
+  }
+}

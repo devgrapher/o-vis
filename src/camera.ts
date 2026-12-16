@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three'
-import { clamp, mix, Race } from './race'
+import { clamp, mix, Race } from './race.ts'
 
 type Pose = {
   target: Vector3
@@ -21,14 +21,16 @@ export class Director {
   private tilt = 0
   private zoom = 1
   private portrait = false
-  private samples: Vector3[]
 
-  constructor(private race: Race) {
-    this.samples = race.data.track.filter((_, i) => i % 6 === 0)
-      .map(([x, z]) => new Vector3(x, race.terrain(x, z), z))
+  private race: Race
+
+  constructor(race: Race) {
+    this.race = race
   }
 
   resize(width: number, height: number, top: number, bottom: number, rightEdge: number) {
+    const samples = this.race.data.track.filter((_, i) => i % 6 === 0)
+      .map(([x, z]) => new Vector3(x, this.race.terrain(x, z), z))
     this.portrait = width < height * .92
     const viewport = Math.max(bottom - top, 1)
     const offsetX = (width - rightEdge) / 2
@@ -48,7 +50,7 @@ export class Director {
     for (let step = 0; step < 4; step++) {
       let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity
       range = 0
-      for (const point of this.samples) {
+      for (const point of samples) {
         const diff = point.clone().sub(target)
         const u = diff.dot(right)
         const v = diff.dot(up)
