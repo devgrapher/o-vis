@@ -50,12 +50,14 @@ export class Editor {
       file.value = ''
       if (!selected || !this.draft) return
       this.draft.dem = selected
+      this.input('auto-dem').checked = false
       this.refresh()
     }
     this.get('remove-dem').onclick = () => {
       this.draft!.dem = undefined
       this.refresh()
     }
+    this.input('auto-dem').onchange = () => this.refresh()
     this.dialog.onclose = () => { this.pending = undefined; this.draw() }
     this.dialog.querySelector('form')!.onsubmit = event => {
       event.preventDefault()
@@ -79,10 +81,12 @@ export class Editor {
     })
   }
 
-  start({ scan, settings }: Project, model: Model, tool: 'height' | 'tie' = 'height') {
+  start({ scan, settings, autoDEM, grid, transform }: Project, model: Model, tool: 'height' | 'tie' = 'height') {
     this.aspect = scan.crop.width / scan.crop.height
     this.model = model
-    this.draft = { ...settings, edits: settings.edits.slice() }
+    this.draft = { ...settings, dem: autoDEM ? undefined : settings.dem, edits: settings.edits.slice() }
+    this.get('auto-dem-options').hidden = !!grid || !!transform
+    this.input('auto-dem').checked = autoDEM !== false && !this.draft.dem
     this.tool.value = tool
     this.input('invert').checked = settings.invert
     this.brush.value = 'Forest'
@@ -148,6 +152,11 @@ export class Editor {
         status.textContent += points.length === 2 ? ' · 정렬 가능' : ' · 정렬 오차 ' + errorM.toFixed(1) + ' m'
       } catch (error) { status.textContent += ' · ' + (error as Error).message }
     }
+    const auto = this.input('auto-dem')
+    auto.disabled = !!dem
+    this.get('auto-dem-note').textContent = dem ? '선택한 파일로 표고를 적용합니다.' :
+      auto.checked ? '보정 적용 시 Mapzen에서 이 지역의 표고 타일을 받습니다. 원도와 GPX는 보내지 않습니다.' :
+        '등고선만으로 추정하면 능선과 계곡이 뒤집힐 수 있습니다.'
     this.get('dem-name').textContent = dem?.name ?? ''
     this.get('remove-dem').hidden = !dem
     this.get<HTMLButtonElement>('undo').disabled = !edits.length

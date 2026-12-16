@@ -12,6 +12,8 @@ export interface Project {
   origin?: GpsOrigin
   grid?: ElevationGrid
   attribution?: string
+  // Auto is the default. Preserve the map's own credits when removing a downloaded DEM.
+  autoDEM?: false | { mapAttribution?: string }
 }
 
 function printedDimensions(crop: Scan['crop'], factor: number, ratio: number, dpi: number) {
@@ -128,6 +130,10 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
     dialog.close()
     const next = { ...current, scan, ratio: ratio.valueAsNumber, settings }
     if (changed) {
+      if (current.autoDEM) {
+        next.attribution = current.autoDEM.mapAttribution
+        delete next.autoDEM
+      }
       delete next.transform
       delete next.origin
       delete next.grid

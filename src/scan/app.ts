@@ -12,6 +12,7 @@ import { Matching } from './matching'
 import { defaults, reconstruct, selectedHeights, type Options, type Workspace } from './workspace'
 import { registerScan } from './registration'
 import { Editor } from './editor'
+import { applyElevation } from './auto-dem'
 
 export interface EditorOptions {
   map?: Workspace
@@ -141,7 +142,9 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     get('range').textContent = Math.round(min) + ' – ' + Math.round(max) + ' m'
     get('method').textContent = base ? '표고 자료 원본' : anchored ? '입력 고도 우선' :
       !model.coverage ? assisted ? '표고 자료' : '등고선 없음' : assisted ? '표고 + 등고선' : '지도 등고선'
-    const warning = !model.coverage ? '갈색 등고선을 찾지 못했습니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
+    const warning = assisted && !base && project.settings.invert ?
+      '표고 자료의 높낮이가 뒤집혀 있습니다. 직접 보정에서 높낮이 뒤집기를 확인하세요.' :
+      !model.coverage ? '갈색 등고선을 찾지 못했습니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
       !assisted && !anchored ? '등고선만으로 추정해 능선과 계곡이 뒤집힐 수 있습니다. 표고 자료와 비교하거나 기준 고도를 입력하세요.' : ''
     get('warning').textContent = warning
     get('warning').hidden = !warning
@@ -201,7 +204,8 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     get('use-map').querySelector('span')!.textContent = !matchingEnabled ? config.saveLabel ?? '지도 저장' :
       ready ? '리플레이에 적용' : '컨트롤 맞추기'
     get('compare').hidden = !model.reference
-    get('source').textContent = project.attribution ?? '내 기기에서 분석한 지도'
+    get('source').textContent = project.autoDEM ? '자동 표고 · Mapzen Terrain Tiles' : project.attribution ?? '내 기기에서 분석한 지도'
+    get('source').title = project.attribution ?? ''
     get('map-name').textContent = scan.name
     get('map-name').title = scan.name
     get('map-scale').textContent = '1 : ' + ratio.toLocaleString('en-US') + ' · 등고선 ' + settings.interval + ' m'
@@ -226,12 +230,17 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
   async function build(next: Project, reset: boolean, matches = reset ? [] : work.matches) {
     const signal = begin('스캔의 색상을 분석하는 중')
     try {
+      if (current === 'editor') {
+        next = await applyElevation(project, next.settings, input('auto-dem').checked, signal, loading)
+        if (signal.aborted) return
+      }
       await config.onBuild?.(next)
       if (signal.aborted) return
       const result = await reconstruct(next, loading, signal)
       if (signal.aborted) return
       const settings = reset ? defaults : options()
-      if (!reset && current === 'editor' && settings.source === 'dem') settings.source = 'guided'
+      if (!reset && current === 'editor' &&
+          (settings.source === 'dem' || next.settings.dem !== project.settings.dem)) settings.source = 'guided'
       show({ ...result, matches, options: settings }, reset)
     } catch (error) {
       if (!signal.aborted) fail(error)

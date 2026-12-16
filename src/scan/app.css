@@ -145,7 +145,7 @@ input:not([type=range],[type=checkbox],[type=file]), select { width: 100%; paddi
 #gps { width: 100%; height: 36px; margin-top: 15px; font-size: 13px; color: var(--green); }
 #gps svg { width: 16px; }
 #tie-status { color: var(--green); font-weight: 600; }
-#tie-tools h3 { margin: 18px 0 8px; }
+#auto-dem-options .control { margin: 18px 0 8px; }
 #sidebar[hidden] + #stage > :not(#busy, #empty, #message) { display: none; }
 #empty { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; padding: 10px; text-align: center; }
 #empty > svg { width: 48px; height: 48px; stroke-width: 1.35; color: var(--green); }
