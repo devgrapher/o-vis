@@ -39,3 +39,30 @@ test('a blank scan or dense colour patch cannot establish reference points', () 
   assert.deepEqual(courseCircles(ink, 512, 512), [])
   assert.deepEqual(courseCircles(ink.fill(255), 512, 512), [])
 })
+
+test('broken outer controls restore the course extent despite repeated smaller legend symbols', () => {
+  const width = 900, height = 600
+  const ink = new Uint8Array(width * height)
+  const controls = [[60, 165], [280, 250], [420, 130], [545, 331], [570, 190], [315, 386], [390, 305], [805, 422]]
+  function ring(x, y, radius, arcs = 1, fraction = 1) {
+    for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+      if (Math.abs(Math.hypot(dx, dy) - radius) > .9) continue
+      const phase = (Math.atan2(dy, dx) / (2 * Math.PI) + 1) * arcs
+      if (phase % 1 < fraction) ink[(y + dy) * width + x + dx] = 255
+    }
+  }
+  for (const [x, y] of controls.slice(1, -1)) ring(x, y, 22)
+  for (const [x, y] of [controls[0], controls.at(-1)]) ring(x, y, 22, 4, .32)
+  ring(690, 135, 22, 1, .34) // One isolated arc, with no ink opposite it.
+  for (let i = 0; i < 9; i++) ring(100 + i * 80, 520, 10, 4, .47)
+
+  const circles = courseCircles(ink, width, height)
+  assert.equal(circles.length, controls.length)
+  for (const [x, y] of controls) {
+    assert.ok(circles.some(p => Math.hypot(p.u * width - x - .5, p.v * height - y - .5) < 2))
+  }
+  const points = controls.map(([x, y]) => gps({ u: x / width, v: y / height }))
+  const ties = matchGpx(circles, points, width / height)
+  assert.equal(ties.length, 6)
+  assert.ok(fitScan(ties, width / height).errorM < 1)
+})
