@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { Mesh, MeshBasicMaterial, OrthographicCamera, Raycaster, Vector3 } from 'three'
+import { traceContours } from '../src/scan/contours.ts'
 import { adjustHeights, extent, heightAt, paint, raceDimensions, sampleRaceGrid } from '../src/scan/model.ts'
 import { buildTerrain, Cover } from '../src/builder.ts'
 import { features, surface } from '../src/scan/terrain.ts'
@@ -116,11 +117,28 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
   }
   t.diagnostic(`Scan ink ${(coverage * 100).toFixed(2)}%, scan-only range ${extent(scanHeights).max.toFixed(1)} m, guided ${min.toFixed(1)}–${max.toFixed(1)} m, ${grid.index.count / 3} triangles, ${objects.length / 6} objects`)
 
+  await t.test('long contour traces stay level across the whole Dosolsan mesh', () => {
+    const lines = traceContours(model.contours, image.width, image.height, 9).filter(line => line.length >= 40)
+    const count = lines.reduce((sum, line) => sum + line.length, 0)
+    assert.ok(count > 60_000, 'check coverage as well as height error')
+    for (const [grid, tolerance] of [[scanHeights, .6], [heights, 1]]) {
+      let squared = 0
+      for (const line of lines) {
+        const values = line.map(i => heightAt(grid, cols, rows,
+          (i % image.width + .5) / image.width, (Math.floor(i / image.width) + .5) / image.height))
+        const mean = values.reduce((sum, h) => sum + h, 0) / values.length
+        for (const h of values) squared += (h - mean) ** 2
+      }
+      const rms = Math.sqrt(squared / count)
+      assert.ok(rms < tolerance, `within-contour RMS ${rms} m across ${lines.length} lines`)
+    }
+  })
+
   await t.test('Dosolsan keeps the western spur and the descent from control 13 to 14', () => {
     // On the 3000 × 6000 course image, A and B share an index contour.
     // From B to D there are ten 5 m intervals down the adjacent slope.
     const at = (grid, x) => heightAt(grid, cols, rows, x / 3000, 2843 / 6000)
-    close(at(heights, 356), at(heights, 420), 1)
+    for (const grid of [scanHeights, heights]) close(at(grid, 356), at(grid, 420), .5)
     const drop = grid => at(grid, 420) - at(grid, 610)
     assert.ok(drop(heights) > drop(reference) + 10)
     close(drop(heights), 50, 7.5)
@@ -132,6 +150,16 @@ test('Dosolsan scan, elevation and course align on the same visible mesh under r
       return heightAt(heights, cols, rows, u, v) - altitude
     }
     close(punch(13) - punch(14), 0, 5)
+  })
+
+  await t.test('the scan alone preserves the final climb into control 14', () => {
+    const at = time => {
+      const [x, z] = race.track[time]
+      const { u, v } = toPage(x, z)
+      return heightAt(scanHeights, cols, rows, u, v)
+    }
+    const end = race.splits[14]
+    close(at(end) - at(end - 24), 5, 2.5)
   })
 
   await t.test('the full replay follows the selected scan at every timed GPS sample and course symbol', () => {

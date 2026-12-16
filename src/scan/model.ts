@@ -60,7 +60,7 @@ export interface Model {
 export type Response = { progress: string } | { error: string } | { model: Model }
 
 // Same diagonal as the rotated PlaneGeometry. Positive v points down the page (+Z).
-export function heightAt(grid: Float32Array | Uint16Array, cols: number, rows: number, u: number, v: number) {
+export function triangleAt(cols: number, rows: number, u: number, v: number) {
   const x = Math.min(1, Math.max(0, u)) * (cols - 1)
   const z = Math.min(1, Math.max(0, v)) * (rows - 1)
   const c = Math.min(cols - 2, Math.floor(x))
@@ -68,8 +68,13 @@ export function heightAt(grid: Float32Array | Uint16Array, cols: number, rows: n
   const i = r * cols + c
   const a = x - c, b = z - r
   return a + b <= 1
-    ? grid[i] * (1 - a - b) + grid[i + 1] * a + grid[i + cols] * b
-    : grid[i + 1] * (1 - b) + grid[i + cols] * (1 - a) + grid[i + cols + 1] * (a + b - 1)
+    ? { corner: i, right: i + 1, below: i + cols, w0: 1 - a - b, w1: a, w2: b }
+    : { corner: i + cols + 1, right: i + 1, below: i + cols, w0: a + b - 1, w1: 1 - b, w2: 1 - a }
+}
+
+export function heightAt(grid: Float32Array | Uint16Array, cols: number, rows: number, u: number, v: number) {
+  const { corner, right, below, w0, w1, w2 } = triangleAt(cols, rows, u, v)
+  return grid[corner] * w0 + grid[right] * w1 + grid[below] * w2
 }
 
 export function extent(grid: Float32Array) {
@@ -151,15 +156,11 @@ export function adjustHeights(source: Float32Array, cols: number, rows: number, 
     for (const { u, v, meters } of offsets) {
       const delta = meters - heightAt(grid, cols, rows, u, v)
       if (Math.abs(delta) < .0005) continue
-      const x = u * (cols - 1), z = v * (rows - 1)
-      const c = Math.min(cols - 2, Math.floor(x)), r = Math.min(rows - 2, Math.floor(z))
-      const a = x - c, b = z - r, i = r * cols + c
-      const corner = a + b <= 1 ? i : i + cols + 1
-      const w0 = Math.abs(1 - a - b), w1 = a + b <= 1 ? a : 1 - b, w2 = 1 - w0 - w1
+      const { corner, right, below, w0, w1, w2 } = triangleAt(cols, rows, u, v)
       const shift = delta / (w0 * w0 + w1 * w1 + w2 * w2)
       grid[corner] += shift * w0
-      grid[i + 1] += shift * w1
-      grid[i + cols] += shift * w2
+      grid[right] += shift * w1
+      grid[below] += shift * w2
     }
   }
   return grid

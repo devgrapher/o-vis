@@ -1,10 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { traceContours } from '../src/scan/contours.ts'
 import { recoverElevation } from '../src/scan/elevation.ts'
+import { heightAt } from '../src/scan/model.ts'
 
 const width = 300, height = 240, cols = 101, rows = 81
 const brown = [184, 120, 56, 255], purple = [154, 39, 166, 255]
 const middle = 40 * cols
+const sample = (grid, x, y) => heightAt(grid, cols, rows, (x + .5) / width, (y + .5) / height)
 
 function scan(colour) {
   const rgba = new Uint8ClampedArray(width * height * 4).fill(255)
@@ -47,10 +50,67 @@ test('nested contours rise inward even when interrupted by printed course ink', 
   assert.ok(coverage > .01 && coverage < .08)
   assert.equal(contours[120 * width + 60], 255)
   assert.equal(contours[30 * width + 150], 0)
+  const rings = traceContours(contours, width, height, 4)
+  assert.equal(rings.length, 2)
+  for (const ring of rings) {
+    assert.ok(ring.some(p => p % width === 150))
+    const values = ring.map(p => sample(heights, p % width, Math.floor(p / width)))
+    assert.ok(Math.max(...values) - Math.min(...values) < .5)
+  }
+  assert.equal(contours[30 * width + 150], 0, 'the review mask must not include inferred bridges')
   assert.equal(Math.min(...heights), 0)
   assert.ok(saddle - outer > 3 && saddle - outer < 6)
   assert.ok(peak - saddle > 3 && peak - saddle < 6)
   assert.deepEqual(recover(pixels, { interval: 2.5 }).heights, heights.map(h => h / 2))
+})
+
+test('curved contours stay level across a course overprint and retain their interval', () => {
+  const centre = y => 150 + Math.round(24 * Math.sin(.03 * y))
+  const pixels = scan((x, y) => {
+    if (Math.abs(y - 120) <= 2) return purple
+    if ((x - centre(y)) % 30 === 0) return brown
+  })
+  const { heights } = recover(pixels)
+  for (let y = 0; y < height; y++) {
+    const x = centre(y)
+    const h = sample(heights, x, y)
+    assert.ok(Math.abs(h - sample(heights, centre(0), 0)) < .3)
+    assert.ok(Math.abs(sample(heights, x + 30, y) - h - 5) < .3)
+  }
+})
+
+test('a gap cannot join strokes across a third intact contour', () => {
+  const pixels = scan((x, y) => x === 150 || y === 120 && Math.abs(x - 150) > 2 ? brown : undefined)
+  const { contours } = recover(pixels)
+  const lines = traceContours(contours, width, height, 4)
+  assert.equal(lines.length, 3)
+  assert.equal(lines.filter(line => line.includes(120 * width + 150)).length, 1)
+})
+
+test('a stream between adjacent contours makes both banks rise away from the water', () => {
+  const pixels = scan((x, y) => {
+    if (Math.abs(x - 150) <= 1 && y > 55 && y < 220) return [28, 140, 221, 255]
+    if (x % 18 === 3) return brown
+  })
+  const { heights } = recover(pixels)
+  const at = x => sample(heights, x, 100)
+  assert.ok(Math.abs(at(147) - at(165)) < .3)
+  assert.ok(Math.abs(at(129) - at(147) - 5) < .3)
+  assert.ok(Math.abs(at(183) - at(165) - 5) < .3)
+})
+
+test('a compatible DEM supplies the datum without tilting individual contours', () => {
+  const pixels = scan(x => x % 30 === 15 ? brown : undefined)
+  const dem = Float32Array.from({ length: cols * rows },
+    (_, i) => 150 + .5 * (i % cols) + 2 * Math.sin(.12 * Math.floor(i / cols)))
+  const original = dem.slice()
+  const { heights } = recover(pixels, { dem })
+  for (let x = 15; x < width; x += 30) {
+    const values = Array.from({ length: height }, (_, y) => sample(heights, x, y))
+    assert.ok(Math.max(...values) - Math.min(...values) < .1)
+  }
+  assert.deepEqual(dem, original)
+  assert.ok(heights.every((h, i) => Math.abs(h - dem[i]) <= 10.001))
 })
 
 test('open lines crossing the sheet count once each regardless of stroke width', () => {

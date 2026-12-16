@@ -1,3 +1,6 @@
+import { traceContours } from './contours.ts'
+import { contourSamples, levelContours } from './contour-height.ts'
+
 // Pixel and grid indices both start at the top left. Heights and contour
 // intervals are metres. Vertical exaggeration belongs to the renderer.
 function contourMask(pixels: Uint8ClampedArray, width: number, height: number, sensitivity: number) {
@@ -115,6 +118,7 @@ function bridge(field: Float32Array, cols: number, rows: number, vertical: boole
 // opposite the predominant diagonal so a parallel slope has one ascent.
 function lowPoint(pixels: Uint8ClampedArray, contours: Uint8Array, width: number, height: number,
                   cols: number, rows: number) {
+  const blue = new Uint8Array(contours.length)
   const water = new Uint32Array(cols * rows)
   let diagonal = 0
   for (let i = 0; i < contours.length; i++) {
@@ -124,6 +128,7 @@ function lowPoint(pixels: Uint8ClampedArray, contours: Uint8Array, width: number
     }
     if (pixels[p + 3] < 128 || pixels[p + 2] < pixels[p] + 60 ||
         pixels[p + 1] < pixels[p] + 12 || pixels[p + 2] < pixels[p + 1] + 16) continue
+    blue[i] = 1
     const z = Math.floor(i / width)
     water[Math.floor(z * rows / height) * cols + Math.floor(x * cols / width)]++
   }
@@ -132,7 +137,7 @@ function lowPoint(pixels: Uint8ClampedArray, contours: Uint8Array, width: number
   for (let i = 0; i < water.length; i++) {
     if (water[i] >= minimum && water[i] > water[source]) source = i
   }
-  return source
+  return { source, blue }
 }
 
 // Solve |grad h| = interval * crossings per cell by fast sweeping. Closed
@@ -230,13 +235,16 @@ export function recoverElevation(pixels: Uint8ClampedArray, width: number, heigh
   const radius = Math.max(1, Math.round(Math.max(cols, rows) * .006))
   const sx = smooth(gx, false, radius), sz = smooth(gz, true, radius)
   const slope = sx.map((dx, i) => interval * Math.hypot(dx, sz[i]))
-  const source = lowPoint(pixels, contours, width, height, cols, rows)
-  const scanHeights = relativeHeight(slope, cols, rows, source)
+  const { source, blue } = lowPoint(pixels, contours, width, height, cols, rows)
+  const lines = traceContours(contours, width, height, maxStroke)
+  const samples = contourSamples(lines, blue, width, height, cols, rows)
+  const scanHeights = levelContours(relativeHeight(slope, cols, rows, source), cols, interval, samples)
   if (!dem) return { contours, coverage, heights: scanHeights, scanHeights }
   if (dem.some(h => h !== dem[0])) {
     const dx = radius === 1 ? sx : smooth(gx, false, 1)
     const dz = radius === 1 ? sz : smooth(gz, true, 1)
-    return { contours, coverage, scanHeights, heights: guidedHeight(dem, dx, dz, cols, rows, interval) }
+    const guided = guidedHeight(dem, dx, dz, cols, rows, interval)
+    return { contours, coverage, scanHeights, heights: levelContours(guided, cols, interval, samples, dem) }
   }
   // A flat DEM supplies a datum but no slope information.
   const offset = dem[0] - scanHeights.reduce((sum, h) => sum + h, 0) / scanHeights.length
