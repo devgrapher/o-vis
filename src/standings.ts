@@ -35,7 +35,7 @@ export class Standings {
     const earlier = this.race.standingAt(time - 20)
     const finished = time === this.race.duration
     this.label.textContent = finished ? '최종 순위' :
-      this.punch > 0 ? this.race.visits[this.punch] + '번 종합' : '종합 추정'
+      this.punch > 0 ? this.race.visits[this.punch] + '번 종합' : standing ? '종합 추정' : '종합 순위'
     this.rank.textContent = standing ? standing.rank + '위' : '—'
 
     // Reset the trend when overtaking changes which positions we compare.

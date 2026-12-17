@@ -25,7 +25,7 @@ export interface RaceData {
   hasAltitude?: boolean
   /** Playback seconds for each visit, including start (0) and finish. */
   splits?: number[]
-  /** Official cumulative seconds when GPS playback reaches the visits at different times. */
+  /** Official cumulative seconds for point comparisons only, when playback uses separate cues. */
   resultSplits?: number[]
   /** One position per split. Omit to use the recorded positions. */
   controls?: Position[]
@@ -215,18 +215,17 @@ export class Race {
     const start = this.data.splits[destination - 1]
     const end = this.data.splits[destination]
     const official = second === end
-    if (!official && (!this.hasLeg(destination) || !result.split || !result.rivals?.some(([t]) => t !== null) ||
-        this.inGap(start) || this.inGap(second) || this.inGap(end))) return null
+    // A playback cue locates a punch, but cannot establish the race clock between punches.
+    const { resultSplits } = this.data
+    if (!official) {
+      if (resultSplits || !this.hasLeg(destination) || !result.split) return null
+      if (!result.rivals?.some(([t]) => t !== null)) return null
+      if (this.inGap(start) || this.inGap(second) || this.inGap(end)) return null
+    }
     let rank = 1
     let ahead = Infinity
     let behind = Infinity
-    // The track and camera use GPS time. Compare rivals on the race clock.
-    const { resultSplits } = this.data
-    let runnerTime = second
-    if (resultSplits) {
-      runnerTime = official ? resultSplits[destination] :
-        mix(resultSplits[destination - 1], resultSplits[destination], (second - start) / (end - start))
-    }
+    const runnerTime = resultSplits?.[destination] ?? second
     function compare(elapsed: number) {
       const difference = elapsed - runnerTime
       if (difference < 0) {
