@@ -34,6 +34,41 @@ test('rejects ambiguous, insufficient, mirrored and unrelated tracks', () => {
   assert.deepEqual(matchGpx(rings, other, 1.5), [])
 })
 
+function compactCourse(noise) {
+  const controls = Array.from({ length: 20 }, (_, i) => ({
+    u: .1 + (i * 37 % 83) / 104, v: .1 + (i * 47 % 89) / 112,
+  }))
+  const track = controls.map(({ u, v }, i) => ({
+    lat: -(v * 960 + noise * Math.sin(i * 4)) / 110574.28,
+    lon: (u * 720 + noise * Math.cos(i * 3)) / 111319.49,
+    segment: 0,
+  }))
+  return { controls, track }
+}
+
+test('a compact course tolerates GPS noise only with widespread distinct matches', () => {
+  const { controls, track } = compactCourse(2.75)
+  const ties = matchGpx(controls, track, .75)
+  assert.equal(ties.length, 6)
+  const fit = fitScan(ties, .75)
+  for (const { u, v } of controls) {
+    const { lat, lon } = fit.locate(u, v)
+    assert.ok(Math.hypot(lon * 111319.49 - 720 * u, lat * 110574.28 + 960 * v) < 4)
+  }
+  assert.equal(matchGpx(controls, track.toSpliced(5, 2), .75).length, 6)
+  assert.deepEqual(matchGpx(controls, track.toSpliced(5, 3), .75), [])
+  assert.deepEqual(matchGpx(controls.slice(0, 11), track.slice(0, 11), .75), [])
+})
+
+test('a competing alignment can be ambiguous even below the minimum passing score', () => {
+  const { controls, track } = compactCourse(3)
+  const partial = track.toSpliced(17, 2)
+  assert.equal(matchGpx(controls, partial, .75).length, 6)
+  // A second pass 40 m east scores within 10% of the best placement.
+  const shifted = track.slice(0, 16).map(p => ({ ...p, lon: p.lon + 40 / 111319.49 }))
+  assert.deepEqual(matchGpx(controls, [...partial, ...shifted], .75), [])
+})
+
 test('a blank scan or dense colour patch cannot establish reference points', () => {
   const ink = new Uint8Array(512 * 512)
   assert.deepEqual(courseCircles(ink, 512, 512), [])

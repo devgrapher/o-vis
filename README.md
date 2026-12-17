@@ -33,7 +33,9 @@ Drag to rotate and use the wheel or a pinch gesture to zoom. During timed replay
 
 The editor [detects purple control circles](src/scan/course-circles.ts) of similar size. Clear circles establish a common radius for finding broken rings. Ink on opposite sides supports a partial ring, while dense ink through the centre can indicate a printed number. The detector refines each centre using the pixels along its rim.
 
-The editor compares the centres with recorded GPX samples. It proposes six widely spaced reference points when the course strongly favours one alignment. The start line is the short bar at the beginning of the line leading to the triangle. There is no punch at the triangle, and a runner may pass beside it. The fit requires neither a sample at the triangle nor a recording that starts exactly on the start line.
+The editor compares the centres with recorded GPX samples. It proposes six widely spaced reference points when the course strongly favours one alignment. On compact courses a few metres of GPS noise can lower the match score. For a lower-scoring alignment, at least 12 circles and at least 90% of all detected circles must match distinct nearby samples. The editor still rejects competing alignments with similar scores.
+
+The start line is the short bar at the beginning of the line leading to the triangle. There is no punch at the triangle, and a runner may pass beside it. The fit requires neither a sample at the triangle nor a recording that starts exactly on the start line.
 
 Use a recording of the full course. An unmarked scan, fewer than six detected circles, a partial track, or a symmetric layout may leave the alignment uncertain. In that case, pick a point on the small track plot or scrub through the recording, then click the corresponding spot on the scan. Repeat at another distant landmark. You can also enter 2–6 WGS84 positions directly. Existing reference points are preserved when loading a GPX for comparison.
 

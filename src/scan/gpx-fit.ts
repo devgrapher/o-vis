@@ -82,6 +82,10 @@ export function matchGpx(circles: Point[], points: GpxPoint[], aspect: number): 
     .sort((a, b) => b.d - a.d)
   const diameter = Math.sqrt(pairs[0].d)
   const placements: Placement[] = []
+  // The two seed rings match by construction. Keep all candidates that
+  // could make even the lowest acceptable score ambiguous.
+  const minScore = 2 + .6 * (rings.length - 2)
+  const ambiguityRatio = .9
   // Two well separated correspondences determine rotation, scale and
   // translation. Test the remaining rings, allowing a few missed punches.
   for (const { p, q, d } of pairs.slice(0, 24)) {
@@ -99,20 +103,18 @@ export function matchGpx(circles: Point[], points: GpxPoint[], aspect: number): 
         const i = nearest(x, z)
         if (i !== -1) score += 1 / (1 + distance2({ x, z }, path.track[i]) / (4 * step ** 2))
       }
-      if (score >= .6 * rings.length) placements.push({ a, b, tx, tz, score })
+      if (score >= ambiguityRatio * minScore) placements.push({ a, b, tx, tz, score })
     }
   }
   placements.sort((p, q) => q.score - p.score)
   const best = placements[0]
-  // The two seed rings already have near-perfect matches by construction.
-  // Require strong independent support from the rest of the course.
-  if (!best || best.score - 2 < .75 * (rings.length - 2)) return []
+  if (!best || best.score < minScore) return []
   const locate = ({ a, b, tx, tz }: Placement, { x, z }: Position) => ({
     x: a * x - b * z + tx, z: b * x + a * z + tz,
   })
   // A symmetric or dense course can have two equally convincing answers.
   for (const other of placements) {
-    if (other.score < .9 * best.score) break
+    if (other.score < ambiguityRatio * best.score) break
     if (rings.some(r => distance2(locate(best, r), locate(other, r)) > (10 * step) ** 2)) return []
   }
   const used = new Set<number>()
@@ -123,7 +125,11 @@ export function matchGpx(circles: Point[], points: GpxPoint[], aspect: number): 
     used.add(i)
     return [{ ...r, i }]
   })
-  if (matches.length < Math.max(6, .75 * rings.length)) return []
+  // On compact courses a few metres of GPS noise can depress every score.
+  // Accept a weaker fit only if many distinct samples cover almost every ring.
+  const precise = best.score - 2 >= .75 * (rings.length - 2)
+  const required = precise ? Math.max(6, .75 * rings.length) : Math.max(12, .9 * rings.length)
+  if (matches.length < required) return []
   const ties = spread(matches, 6).map(({ i, u, v }) => ({ u, v, lat: points[i].lat, lon: points[i].lon }))
   try {
     fitScan(ties, aspect)
