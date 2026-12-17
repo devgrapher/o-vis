@@ -1,9 +1,9 @@
 import { type PerspectiveCamera, Vector3 } from 'three'
 import { createElement, Flag, Mountain } from 'lucide'
-import { clock, Race } from './race'
+import { clock, Race, type CoursePoint } from './race'
 import type { Place } from './map'
 
-type Label = { element: HTMLElement, anchor: Vector3, id: number }
+type Label = { element: HTMLElement, anchor: Vector3, id: number, punch?: number }
 
 export class Labels {
   private labels: Label[] = []
@@ -19,7 +19,7 @@ export class Labels {
   private bottom = 0
   private right = 0
 
-  constructor(private race: Race | undefined, seek: (time: number) => void, root: ShadowRoot, places: Place[]) {
+  constructor(private race: Race | undefined, private seek: (time: number) => void, root: ShadowRoot, private places: Place[]) {
     this.container = root.getElementById('labels')!
     this.runner = root.getElementById('runner')!
     this.text = root.getElementById('runner-label')!
@@ -27,26 +27,41 @@ export class Labels {
     this.north = root.querySelector('#compass span')!
     this.scale = root.querySelector('.scale div')!
     this.metres = root.querySelector('.scale span')!
-    const add = (element: HTMLElement, x: number, z: number, id = -1) => {
+  }
+
+  setCourse(points: CoursePoint[], mapped: boolean) {
+    for (const { element } of this.labels) element.remove()
+    this.labels = []
+    const add = (element: HTMLElement, x: number, z: number, id = -1, punch?: number) => {
       const anchor = new Vector3(x, 0, z)
-      this.labels.push({ element, anchor, id })
+      this.labels.push({ element, anchor, id, punch })
       this.container.append(element)
     }
-    if (race?.timed && race.hasControls) race.data.controls.forEach(([x, z], i) => {
+    points.forEach(({ position: [x, z], visit, time }, i) => {
       if (!i) return
       const button = document.createElement('button')
-      const time = race.data.splits[i]
+      const finish = i === points.length - 1
       button.className = 'control'
-      if (i === race.data.splits.length - 1) {
+      if (finish) {
         button.classList.add('finish')
         button.append(createElement(Flag))
-      } else button.textContent = String(i)
-      button.title = (i === race.data.splits.length - 1 ? '도착' : i + '번') + ' · ' + clock(time)
+      } else button.textContent = String(visit)
+      button.title = (finish ? '도착' : visit + '번') + (time === undefined ? '' : ' · ' + clock(time))
       button.setAttribute('aria-label', button.title)
-      button.onclick = () => seek(time)
-      add(button, x, z, i)
+      if (time === undefined) button.disabled = true
+      else button.onclick = () => this.seek(time)
+      add(button, x, z, visit, time)
     })
-    for (const { name, kind, x, z } of places) {
+    // The printed triangle is a navigation aid with no punch or seek time.
+    if (mapped && points.length > 1) {
+      const start = document.createElement('span')
+      start.className = 'course-start'
+      start.setAttribute('role', 'img')
+      start.setAttribute('aria-label', '출발 삼각형')
+      start.append(document.createElement('i'))
+      add(start, ...points[0].position, 0)
+    }
+    for (const { name, kind, x, z } of this.places) {
       const place = document.createElement('span')
       place.className = kind === 'river' ? 'place river' : 'place'
       if (kind === 'peak') place.append(createElement(Mountain))
@@ -78,7 +93,6 @@ export class Labels {
       : { x: -1000, y: -1000, depth: 2 }
     this.runner.hidden = Math.abs(here.depth) > 1
     if (!this.runner.hidden) place(this.runner, here.x, here.y)
-    const times = this.race?.data.splits ?? []
     const destination = this.race?.nextControl(time)
     const current = Number(this.text.dataset.control)
     const halfWidth = this.text.offsetWidth / 2
@@ -92,7 +106,7 @@ export class Labels {
     this.text.classList.toggle('below', below)
     this.text.style.setProperty('--shift', (labelX - here.x) + 'px')
     const taken: { x: number, y: number }[] = []
-    for (const { element, anchor, id } of this.labels) {
+    for (const { element, anchor, id, punch } of this.labels) {
       const pos = project(anchor)
       const { depth } = pos
       let { x, y } = pos
@@ -111,10 +125,14 @@ export class Labels {
       const overlap = behindBadge || Math.hypot(here.x - x, here.y - y) < gap ||
         taken.some(p => Math.hypot(p.x - x, p.y - y) < gap - .1)
       const underHeader = y < this.top + 10
-      element.hidden = outside || overlap || (id === -1 && (course || underHeader))
+      element.hidden = outside || overlap || (id <= 0 && (course || underHeader))
       if (element.hidden) continue
-      if (id > 0) {
-        element.classList.toggle('done', times[id] <= time)
+      if (id === 0) {
+        const first = project(this.labels[0].anchor)
+        element.firstElementChild!.setAttribute('style', 'rotate:' + Math.atan2(first.x - x, y - first.y) + 'rad')
+      }
+      if (id > 0 && punch !== undefined) {
+        element.classList.toggle('done', punch <= time)
         element.classList.toggle('current', id === current)
         element.classList.toggle('destination', !course && id === destination)
       }

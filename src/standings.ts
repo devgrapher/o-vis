@@ -47,7 +47,11 @@ export class Standings {
     const result = this.race.results[id]
     const row = document.createElement('span')
     row.className = 'punch'
-    const name = id === splits.length - 1 ? '도착' : id + '번'
+    const name = id === splits.length - 1 ? '도착' : this.race.visits[id] + '번'
+    if (!this.race.hasLeg(id) || result?.split === 0) {
+      row.append(name + ' · 누적 ' + shortClock(splits[id]))
+      return row
+    }
     const duration = shortClock(splits[id] - splits[id - 1])
     row.append(name + ' · ' + duration)
     if (!result) return row
@@ -82,7 +86,7 @@ export class Standings {
     const showStartUntil = Math.min(30, splits[1], this.race.duration / 4)
     const start = time < showStartUntil
     const last = this.recent.at(-1)?.id
-    const control = last ? String(last) : ''
+    const control = last ? String(this.race.visits[last]) : ''
     if (seek || before !== this.recent.length || this.bubble.dataset.control !== control || start !== (this.previous < showStartUntil)) {
       this.bubble.dataset.control = control
       this.bubble.hidden = !start && !last

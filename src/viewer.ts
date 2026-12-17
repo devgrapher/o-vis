@@ -96,7 +96,7 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
       } else if (options.data) {
         race = new Race({
           ...options.data, splits: options.splits ?? options.data.splits, controls: options.controls ?? options.data.controls,
-        }, options.standings)
+        }, options.standings, options.data.timed === false ? undefined : options.visits)
       }
       surface ??= mapSurface(active)
       const path = race ? preparePath(race, active, surface) : undefined
@@ -158,9 +158,9 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
       distance.textContent = (point.distance / 1000).toFixed(2)
       altitude.textContent = race.inGap(time) ? '—' : String(Math.round(point.alt))
       const next = race.nextControl(time)
-      from.textContent = next === -1 ? '도착' : next === 1 ? '출발' : (next - 1) + '번'
-      arrow.style.display = next === -1 ? 'none' : ''
-      to.textContent = next === -1 ? '' : next === splits.length - 1 ? '도착' : next + '번'
+      from.textContent = next === null ? '구간 기록 없음' : next === -1 ? '도착' : next === 1 ? '출발' : (next - 1) + '번'
+      arrow.style.display = next === null || next === -1 ? 'none' : ''
+      to.textContent = next === null || next === -1 ? '' : next === race.visits.at(-1) ? '도착' : next + '번'
       profile!.draw(time)
     }
 
@@ -239,6 +239,7 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
       get('.subtitle').textContent = subtitle || (timed ? '개인 리플레이' : race ? '이동 경로' : '3D 지도')
       get('#event').textContent = subtitle
       get('#credits').textContent = active.attribution ?? ''
+      get('#leg-help').hidden = !active.coursePoints?.length && !race?.hasControls
       const source = active.relative ? '상대 높이' : active.options.source === 'dem' ? '표고 원본' : '추정 고도'
       get('#terrain-description').textContent = [active.name, source, '높이 강조 ' + active.options.exaggeration + '배',
         active.attribution].filter(Boolean).join(' · ')
@@ -251,7 +252,6 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
       get('#note').textContent = options.note ?? ''
       get('.standings').hidden = get('#rank-help').hidden = !ranked
       get('.summary').hidden = get('#play-help').hidden = get('.player').hidden = get('#camera-picker').hidden = !timed
-      get('#leg-help').hidden = !race?.hasControls
       get('#leg').hidden = get('#prev').hidden = get('#next').hidden = !course
       altitude.parentElement!.hidden = get('#total-ascent').parentElement!.hidden = !race?.hasAltitude
       get('#duration').textContent = get('#total-time').textContent = clock(duration)
@@ -346,9 +346,10 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
           active = map
           describeMap()
           resize()
-          if (previewLeg !== undefined && splits[previewLeg] !== undefined) {
+          const preview = previewLeg === undefined ? -1 : race?.visits.indexOf(previewLeg) ?? -1
+          if (preview >= 0) {
             selectCamera('auto')
-            jump(splits[previewLeg])
+            jump(splits[preview])
             playback(true)
           }
         },

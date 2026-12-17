@@ -7,7 +7,7 @@ import { Line2 } from 'three/addons/lines/Line2.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
 import { Director } from './camera'
-import { Race } from './race'
+import { coursePoints, legVertices, Race } from './race'
 import { Labels } from './labels'
 import { worldAt } from './scan/registration'
 import type { Path, Surface } from './path'
@@ -38,7 +38,7 @@ export class TerrainView {
   private paper?: CanvasTexture
   private ground?: CanvasTexture
   private course = false
-  private legs: Line2[] = []
+  private legs: { line: Line2, destination?: number }[] = []
   private normalLeg = legMaterial(.68)
   private activeLeg = legMaterial(1)
   private route = new LineSegmentsGeometry()
@@ -120,9 +120,9 @@ export class TerrainView {
     this.land.map?.dispose()
     this.ground?.dispose()
     this.paper?.dispose()
-    for (const leg of this.legs) {
-      this.scene.remove(leg)
-      leg.geometry.dispose()
+    for (const { line } of this.legs) {
+      this.scene.remove(line)
+      line.geometry.dispose()
     }
     this.legs = []
     this.route.dispose()
@@ -145,12 +145,17 @@ export class TerrainView {
     const { model, options, transform } = map
     const { inside, terrain } = surface
     const { race, director } = this
+    const controls = coursePoints(map, race)
     const frame: Vector3[] = []
     if (race) {
       for (const [x, z] of race.data.track) {
         if (inside(x, z)) frame.push(new Vector3(x, terrain(x, z), z))
       }
-    } else {
+    }
+    for (const { position: [x, z] } of controls) {
+      if (inside(x, z)) frame.push(new Vector3(x, terrain(x, z), z))
+    }
+    if (!frame.length) {
       for (const u of [0, .5, 1]) for (const v of [0, .5, 1]) {
         const { x, z } = worldAt(transform, u, v)
         frame.push(new Vector3(x, terrain(x, z), z))
@@ -202,16 +207,18 @@ export class TerrainView {
     placed.add(cover.trees, cover.landmarks)
     this.forest.add(placed)
 
-    if (race && path) {
-      const { controls } = race.data
-      for (let destination = 1; race.hasControls && destination < controls.length; destination++) {
-        const geometry = new LineGeometry().setPositions(race.legVertices(destination))
-        const leg = new Line2(geometry, this.normalLeg)
-        leg.computeLineDistances()
-        this.legs.push(leg)
-        this.scene.add(leg)
-      }
+    this.labels.setCourse(controls, !!map.coursePoints?.length)
+    for (let i = 1; i < controls.length; i++) {
+      const start = controls[i - 1], end = controls[i]
+      if (end.visit !== start.visit + 1) continue
+      const geometry = new LineGeometry().setPositions(legVertices(start.position, end.position, terrain))
+      const line = new Line2(geometry, this.normalLeg)
+      line.computeLineDistances()
+      this.legs.push({ line, destination: end.time === undefined ? undefined : end.visit })
+      this.scene.add(line)
+    }
 
+    if (race && path) {
       this.starts = path.starts
       this.ends = path.ends
       this.route.setPositions(path.vertices)
@@ -223,7 +230,7 @@ export class TerrainView {
     this.course = active
     this.overlay.map = (active ? this.paper : this.ground)!
     this.forest.visible = !active
-    for (const leg of this.legs) leg.visible = !active
+    for (const { line } of this.legs) line.visible = !active
     this.land.color.set(active ? 0xccccbe : 0xffffff)
   }
 
@@ -285,11 +292,11 @@ export class TerrainView {
     this.activeLeg.linewidth = 3.5 * factor
     // Move the dashes toward the next control even when it is beyond the camera frame.
     this.activeLeg.dashOffset = -time * .3
-    this.legs.forEach((leg, index) => {
-      const active = index + 1 === destination
-      leg.material = active ? this.activeLeg : this.normalLeg
-      leg.renderOrder = active ? 0 : -1
-    })
+    for (const leg of this.legs) {
+      const active = leg.destination !== undefined && leg.destination === destination
+      leg.line.material = active ? this.activeLeg : this.normalLeg
+      leg.line.renderOrder = active ? 0 : -1
+    }
     if (this.race) {
       this.outline.linewidth = 7.4 * factor
       this.trail.linewidth = 4.5 * factor

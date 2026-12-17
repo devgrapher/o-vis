@@ -28,6 +28,30 @@ const start = { lat: 0, lon: -30, u: 0, v: 0 }
 const end = { ...start, lon: start.lon + dx, v: 1 }
 const ties = [start, end].map(point => ({ kind: 'tie', point }))
 
+test('course visits survive an archive round trip independently of runner data', async () => {
+  const model = await buildTerrain(job())
+  const paper = new Blob(['paper'], { type: 'image/png' })
+  const a = { u: .2, v: .7 }, b = { u: .5, v: .4 }
+  const points = [{ u: 0, v: 0 }, a, b, a, { u: 1, v: 1 }]
+  const map = createMap(model, { name: 'Course', coursePoints: points })
+  const saved = packMap({ ...map, coursePoints: points.map(p => ({ ...p, time: 27 })) }, paper)
+  const restored = await unpackMap(saved)
+  assert.deepEqual(restored.map.coursePoints, points)
+  assert.deepEqual(restored.map.model.heights, model.heights)
+  assert.equal(await restored.texture.text(), 'paper')
+  const legacy = await unpackMap(packMap(createMap(model, { name: 'Legacy' }), paper))
+  assert.equal(legacy.map.coursePoints, undefined)
+  for (const bad of [[], [a, b], [a, a, b], [a, b, null], [a, b, { u: 1.1, v: 0 }],
+                     [a, b, { u: NaN, v: 1 }], Array.from({ length: 257 }, (_, i) => i % 2 ? a : b)]) {
+    assert.throws(() => packMap({ ...map, coursePoints: bad }, paper), /지도 파일/)
+  }
+  const bytes = new Uint8Array(await saved.arrayBuffer())
+  const offset = Buffer.from(bytes).indexOf('"u":0.2')
+  assert.ok(offset > 0)
+  bytes[offset + 4] = '9'.charCodeAt(0)
+  await assert.rejects(unpackMap(new Blob([bytes])), /지도 파일/)
+})
+
 test('the course mask keeps faint purple ink but rejects blue, neutral and transparent marks', async () => {
   const request = job({ sensitivity: 'auto' })
   request.image.data.set([

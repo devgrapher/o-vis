@@ -12,6 +12,8 @@ export interface GpxOptions {
   /** ISO 8601 instant with a timezone. Defaults to the first sample. */
   startTime?: string
   splits?: number[]
+  /** Original visit numbers for the supplied splits, including start (0) and finish. */
+  visits?: number[]
   controls?: Position[]
   standings?: (Result | null)[]
   /** Elevation in metres for samples lacking an elevation reading. */
@@ -143,7 +145,7 @@ function projectPoints(points: GpxPoint[], project: Project, options: GpxOptions
     track: track.slice(offset), times: times.slice(offset), timed, hasAltitude,
     breaks: breaks.filter(i => i > offset).map(i => i - offset),
     splits: timed ? options.splits : undefined, controls: timed ? options.controls : undefined,
-  }, timed ? options.standings : undefined)
+  }, timed ? options.standings : undefined, timed ? options.visits : undefined)
 }
 
 export function raceFromPoints(points: GpxPoint[], project: Project, options: GpxOptions = {}) {

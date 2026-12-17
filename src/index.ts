@@ -53,7 +53,7 @@ export function ReplayViewer(props: ReplayViewerProps): ReactElement {
       onError: error => latest.current.onError?.(error),
     })
   }, [props.map, props.data, props.gpx, props.event, props.category, props.athlete, props.date, props.note, props.places,
-    props.splits, props.controls, props.standings, props.startTime, props.altitude, props.maxGapSeconds, !!props.onSettings])
+    props.splits, props.visits, props.controls, props.standings, props.startTime, props.altitude, props.maxGapSeconds, !!props.onSettings])
 }
 
 export function MapEditor(props: MapEditorProps): ReactElement {

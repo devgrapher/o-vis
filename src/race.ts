@@ -1,12 +1,17 @@
+import { worldAt, type TerrainMap } from './map.ts'
+
 export type TrackPoint = [east: number, south: number, altitude: number]
 export type Position = [east: number, south: number]
 
 export interface Result {
   overall: number
+  /** Zero if the cumulative time is available but the preceding punch is missing. */
   split: number
   tied?: boolean
   // A missed control can leave a ranked split without a valid cumulative time.
   rivals?: [previous: number | null, duration: number][]
+  /** All comparable cumulative times in seconds at this punch, including rivals without a timed leg. */
+  pointRivals?: number[]
 }
 
 export interface RaceData {
@@ -52,13 +57,14 @@ export class Race {
   readonly results: (Result | null)[]
   readonly duration: number
   readonly hasControls: boolean
+  readonly visits: number[]
   private distance: number[] = [0]
   private gaps: Set<number>
 
   get timed() { return this.data.timed }
   get hasAltitude() { return this.data.hasAltitude }
 
-  constructor(data: RaceData, results: (Result | null)[] = []) {
+  constructor(data: RaceData, results: (Result | null)[] = [], visits?: number[]) {
     const times = data.times?.slice() ?? data.track.map((_, i) => i)
     const track = data.track.slice()
     if (track.length !== times.length || !validTimes(times) ||
@@ -76,6 +82,10 @@ export class Race {
     if (!validTimes(splits) || this.duration > times.at(-1)!) {
       throw new Error('출발(0초)부터 도착까지의 누적 구간 기록이 GPS 기록 범위 안에 있어야 합니다.')
     }
+    if (visits && (visits.length !== splits.length || !validTimes(visits) || !visits.every(Number.isSafeInteger))) {
+      throw new Error('출발(0번)부터 도착까지 기록에 대응하는 방문 순서를 확인하세요.')
+    }
+    this.visits = visits?.slice() ?? splits.map((_, i) => i)
 
     // A recorder may continue past the official finish, even between samples.
     const end = times.findIndex(t => t >= this.duration)
@@ -164,8 +174,15 @@ export class Race {
     return { x, z, alt, distance: length ? traveled / length * distance : 0 }
   }
 
+  hasLeg(index: number) {
+    return this.visits[index] === this.visits[index - 1] + 1
+  }
+
+  // A split after a missing punch is a valid seek target, but not a known leg.
   nextControl(time: number) {
-    return this.data.splits.findIndex(split => split > time)
+    const index = this.data.splits.findIndex(split => split > time)
+    if (index < 0) return -1
+    return this.hasLeg(index) ? this.visits[index] : null
   }
 
   private legProgress(time: number, start: number, end: number) {
@@ -192,20 +209,26 @@ export class Race {
     const start = this.data.splits[destination - 1]
     const end = this.data.splits[destination]
     const official = second === end
-    if (!official && !result.rivals?.length) return null
-    const progress = this.legProgress(second, start, end)
+    if (!official && (!this.hasLeg(destination) || !result.split || !result.rivals?.some(([t]) => t !== null) ||
+        this.inGap(start) || this.inGap(second) || this.inGap(end))) return null
     let rank = 1
     let ahead = Infinity
     let behind = Infinity
-    for (const [previous, duration] of result.rivals ?? []) {
-      if (previous === null) continue
-      // Compare elapsed race times at the same fraction of the same leg.
-      const difference = previous + duration * progress - second
+    function compare(elapsed: number) {
+      const difference = elapsed - second
       if (difference < 0) {
         rank++
         ahead = Math.min(ahead, -difference)
       } else if (difference > 0) {
         behind = Math.min(behind, difference)
+      }
+    }
+    if (official && result.pointRivals) {
+      for (const elapsed of result.pointRivals) compare(elapsed)
+    } else {
+      const progress = official ? 1 : this.legProgress(second, start, end)
+      for (const [previous, duration] of result.rivals ?? []) {
+        if (previous !== null) compare(previous + duration * progress)
       }
     }
     return {
@@ -216,23 +239,47 @@ export class Race {
     }
   }
 
-  // A straight leg in map coordinates follows the relief between its two controls.
   legVertices(destination: number) {
-    const [startX, startZ] = this.data.controls[destination - 1]
-    const [endX, endZ] = this.data.controls[destination]
-    const length = Math.hypot(endX - startX, endZ - startZ)
-    // A supported scan has at most 100 km along either edge.
-    if (!Number.isFinite(length) || length > 200_000) throw new Error('구간 지점의 좌표와 미터 단위를 확인하세요.')
-    const steps = clamp(Math.ceil(length / 5), 1, 4096)
-    const vertices: number[] = []
-    for (let i = 0; i <= steps; i++) {
-      const x = mix(startX, endX, i / steps)
-      const z = mix(startZ, endZ, i / steps)
-      vertices.push(x, this.terrain(x, z) + 2, z)
-    }
-    return vertices
+    if (!this.hasLeg(destination)) return []
+    return legVertices(this.data.controls[destination - 1], this.data.controls[destination], this.terrain)
   }
 
   // Bound to the currently displayed mesh so all overlays use the same height.
   terrain!: (east: number, south: number) => number
+}
+
+export type CoursePoint = { position: Position, visit: number, time?: number }
+
+// Only match timestamps to a mapped course when both include the same finish visit.
+export function coursePoints(map: Pick<TerrainMap, 'transform' | 'coursePoints'>, race?: Race): CoursePoint[] {
+  if (map.coursePoints?.length) {
+    const times = new Map<number, number>()
+    if (race?.timed && race.visits.at(-1) === map.coursePoints.length - 1) {
+      race.visits.forEach((visit, i) => times.set(visit, race.data.splits[i]))
+    }
+    return map.coursePoints.map(({ u, v }, visit) => {
+      const { x, z } = worldAt(map.transform, u, v)
+      return { position: [x, z], visit, time: times.get(visit) }
+    })
+  }
+  if (!race?.hasControls) return []
+  return race.data.controls.map((position, i) => ({
+    position, visit: race.visits[i], time: race.timed ? race.data.splits[i] : undefined,
+  }))
+}
+
+// A straight leg in map coordinates follows the relief between its two controls.
+export function legVertices([startX, startZ]: Position, [endX, endZ]: Position,
+                            terrain: (x: number, z: number) => number) {
+  const length = Math.hypot(endX - startX, endZ - startZ)
+  // A supported scan has at most 100 km along either edge.
+  if (!Number.isFinite(length) || length > 200_000) throw new Error('구간 지점의 좌표와 미터 단위를 확인하세요.')
+  const steps = clamp(Math.ceil(length / 5), 1, 4096)
+  const vertices: number[] = []
+  for (let i = 0; i <= steps; i++) {
+    const x = mix(startX, endX, i / steps)
+    const z = mix(startZ, endZ, i / steps)
+    vertices.push(x, terrain(x, z) + 2, z)
+  }
+  return vertices
 }

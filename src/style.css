@@ -66,6 +66,14 @@ button svg, .metrics svg { width: 19px; height: 19px; stroke-width: 2.1; }
   transform-origin: center;
   z-index: 2;
 }
+.control:disabled { pointer-events: none; opacity: 1; }
+.course-start { filter: drop-shadow(0 1px 2px #112d2b99); }
+.course-start i, .course-start i::before, .course-start i::after {
+  display: block; clip-path: polygon(50% 0, 100% 87%, 0 87%); background: white;
+}
+.course-start i { width: var(--control-size); height: var(--control-size); }
+.course-start i::before, .course-start i::after { content: ''; position: absolute; inset: 3px; background: #8c279f; }
+.course-start i::after { inset: 8px; background: white; }
 .control.done { background: var(--pine); border-color: white; color: white; }
 .control:hover, .control.current { background: var(--orange); border-color: white; color: white; z-index: 3; }
 .control.finish { color: white; border: 2px solid white; background: #1c302b; width: 32px; height: 32px; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Race, shortClock } from '../src/race.ts'
+import { Race, coursePoints, legVertices, shortClock } from '../src/race.ts'
 import { raceFromPoints } from '../src/gpx.ts'
 import { Director } from '../src/camera.ts'
 
@@ -136,4 +136,72 @@ test('bad coordinates, timestamps and out-of-bounds start or finish are rejected
   assert.throws(() => raceFromPoints(points, project, { splits: [0, 3, 2] }), /구간 기록/)
   assert.throws(() => raceFromPoints(points, project, { controls: [[0, 0]] }), /지점 좌표/)
   assert.throws(() => new Race({ track: [[0, 0, 0], [1, 2, 3]], times: [0, 0] }), /기록 시각/)
+})
+
+test('a missing punch never produces a shortcut or estimated rank, and the next timed leg resumes', () => {
+  const race = new Race({
+    track: [[0, 0, 0], [50, 0, 0]], times: [0, 50],
+    splits: [0, 10, 30, 40, 50], controls: [[0, 0], [10, 0], [30, 0], [40, 0], [50, 0]],
+  }, [
+    null,
+    { overall: 2, split: 2, rivals: [[0, 8], [0, 12]] },
+    { overall: 2, split: 0, pointRivals: [28, 33] },
+    { overall: 3, split: 2, rivals: [[28, 10], [33, 10]], pointRivals: [38, 39, 43] },
+    { overall: 3, split: 3, rivals: [[38, 10], [39, 10], [43, 10]] },
+  ], [0, 1, 3, 4, 5])
+  assert.equal(race.nextControl(5), 1)
+  assert.equal(race.standingAt(5).rank, 2)
+  assert.equal(race.nextControl(10), null)
+  assert.equal(race.standingAt(20), null)
+  assert.deepEqual(race.legVertices(2), [])
+  assert.deepEqual(race.standingAt(30), { official: true, rank: 2, ahead: 2, behind: 3 })
+  assert.equal(race.nextControl(30), 4)
+  assert.deepEqual(race.standingAt(35), { official: false, rank: 2, ahead: 2, behind: 3 })
+  assert.deepEqual(race.standingAt(40), { official: true, rank: 3, ahead: 1, behind: 3 })
+  assert.equal(race.nextControl(40), 5)
+  assert.equal(race.nextControl(50), -1)
+  assert.equal(race.standingAt(50).rank, 3)
+  assert.deepEqual(coursePoints({}, race).map(p => p.visit), [0, 1, 3, 4, 5])
+})
+
+test('an absent leg suppresses interpolation even when rival legs or point-only results are supplied', () => {
+  const data = { track: [[0, 0, 0], [60, 0, 0]], times: [0, 60], splits: [0, 20, 40, 60] }
+  const withRival = { overall: 1, split: 1, rivals: [[0, 22]] }
+  const race = new Race(data, [
+    null, withRival, { ...withRival, split: 0, pointRivals: [43] }, { overall: 1, split: 1, pointRivals: [61] },
+  ], [0, 2, 3, 4])
+  assert.equal(race.standingAt(10), null)
+  assert.equal(race.standingAt(20).behind, 2)
+  assert.equal(race.standingAt(30), null)
+  assert.equal(race.standingAt(40).behind, 3)
+  assert.equal(race.standingAt(50), null)
+  assert.equal(race.standingAt(60).behind, 1)
+})
+
+test('mapped controls retain positions and repeated visits independently of recording and clock coverage', () => {
+  const map = {
+    transform: [0, -100, 30, 200, 0, -10],
+    coursePoints: [{ u: 0, v: 0 }, { u: .5, v: .2 }, { u: .75, v: .4 }, { u: .5, v: .2 }, { u: 1, v: 1 }],
+  }
+  const course = coursePoints(map)
+  assert.deepEqual(course.map(p => p.position), [[30, -10], [10, 90], [-10, 140], [10, 90], [-70, 190]])
+  assert.ok(course.every(p => p.time === undefined))
+  const line = legVertices(course[1].position, course[2].position, (x, z) => x + z)
+  assert.deepEqual(line.slice(0, 3), [10, 102, 90])
+  assert.deepEqual(line.slice(-3), [-10, 132, 140])
+  const timed = raceFromPoints(points, project, { splits: [0, 1, 5, 6.5], visits: [0, 1, 3, 4] })
+  const mapped = coursePoints(map, timed)
+  assert.deepEqual(mapped.map(p => p.position), course.map(p => p.position))
+  assert.deepEqual(mapped.map(p => p.time), [0, 1, undefined, 5, 6.5])
+  for (const other of [
+    raceFromPoints(points, project),
+    raceFromPoints(points, project, { splits: [0, 1, 5, 6.5] }),
+    raceFromPoints(points.map(p => ({ ...p, timeMs: undefined })), project, { visits: [0, 1, 3, 4] }),
+  ]) assert.deepEqual(coursePoints(map, other), course)
+})
+
+test('visit numbering must match the timed splits and increase by whole numbers from start', () => {
+  for (const visits of [[0, 2], [0, 1, 1], [1, 2, 3], [0, 1.5, 2], [0, 3, 2]]) {
+    assert.throws(() => raceFromPoints(points, project, { splits: [0, 1, 6], visits }), /방문 순서/)
+  }
 })

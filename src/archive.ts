@@ -35,6 +35,14 @@ function validateHeader(h: Header) {
       !['guided', 'scan', 'dem'].includes(h.options?.source) ||
       ![h.options.trees, h.options.landmarks, h.options.contours, h.options.course].every(b => typeof b === 'boolean') ||
       !Number.isFinite(h.options.exaggeration) || h.options.exaggeration < 0 || h.options.exaggeration > 10) throw invalid()
+  const points = h.coursePoints
+  if (points !== undefined) {
+    if (!Array.isArray(points) || points.length < 3 || points.length > 256) throw invalid()
+    for (const [i, point] of points.entries()) {
+      if (!point || ![point.u, point.v].every(v => Number.isFinite(v) && v >= 0 && v <= 1) ||
+          (i > 0 && point.u === points[i - 1].u && point.v === points[i - 1].v)) throw invalid()
+    }
+  }
   const [a, b, , d, e] = h.transform
   if (a * e - b * d < .5 * h.widthM * h.heightM ||
       Math.abs(Math.hypot(a, d) - h.widthM) > .01 || Math.abs(Math.hypot(b, e) - h.heightM) > .01) throw invalid()
@@ -57,14 +65,15 @@ function validateTerrain(heights: Float32Array, objects: Float32Array) {
 }
 
 export function packMap(map: TerrainMap, texture: Blob): Blob {
-  const { name, attribution, transform, origin, relative, options, model } = map
+  const { name, attribution, transform, origin, relative, options, model, coursePoints } = map
   const { widthM, heightM, cols, rows, ground: { width, height, data }, objects, contours, course } = model
   const header: Header = {
-    format: 'o-vis', version: 1, name, attribution, transform, origin, relative, options,
+    format: 'o-vis', version: 1, name, attribution, transform, origin, relative, options, coursePoints,
     widthM, heightM, cols, rows, width, height, objects: objects.length / 6,
     textureType: texture.type, textureBytes: texture.size,
   }
   validateHeader(header)
+  header.coursePoints = coursePoints?.map(({ u, v }) => ({ u, v }))
   const heights = selectedHeights(model, options.source)
   if (!(data instanceof Uint8ClampedArray && contours instanceof Uint8Array && course instanceof Uint8Array) ||
       heights.length !== cols * rows || data.length !== width * height * 4 ||
@@ -89,7 +98,7 @@ export async function unpackMap(blob: Blob): Promise<{ map: TerrainMap, texture:
   validateHeader(header)
   const { start, size, total } = layout(header, length)
   if (total !== blob.size) throw invalid()
-  const { widthM, heightM, cols, rows, width, height, name, attribution, transform, origin, relative, options } = header
+  const { widthM, heightM, cols, rows, width, height, name, attribution, transform, origin, relative, options, coursePoints } = header
   const pixels = width * height
   const buffer = await blob.slice(start, start + size).arrayBuffer()
   const heights = new Float32Array(buffer, 0, cols * rows)
@@ -100,7 +109,7 @@ export async function unpackMap(blob: Blob): Promise<{ map: TerrainMap, texture:
   const course = new Uint8Array(buffer, size - pixels, pixels)
   const model = { widthM, heightM, cols, rows, heights, ground: { data, width, height }, objects, contours, course, coverage: 0 }
   return {
-    map: { name, attribution, transform, origin, relative, options, model },
+    map: { name, attribution, transform, origin, relative, options, model, coursePoints },
     texture: blob.slice(start + size, undefined, header.textureType),
   }
 }
@@ -112,8 +121,9 @@ export async function saveMap(map: ReplayMap) {
   return packMap(map, texture)
 }
 
-export async function openMap(blob: Blob): Promise<ReplayMap> {
-  const { map, texture } = await unpackMap(blob)
+/** Pass an unpacked archive to keep its encoded texture when editing course metadata. */
+export async function openMap(source: Blob | Awaited<ReturnType<typeof unpackMap>>): Promise<ReplayMap> {
+  const { map, texture } = 'texture' in source ? source : await unpackMap(source)
   const bitmap = await createImageBitmap(texture)
   try {
     if (bitmap.width * bitmap.height > 20_000_000) throw invalid()

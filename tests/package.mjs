@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { MapEditor, ReplayViewer } from 'o-vis'
 import { buildTerrain } from 'o-vis/builder'
-import { createMap } from 'o-vis/map'
+import { courseCircles, createMap } from 'o-vis/map'
 import { packMap, unpackMap } from 'o-vis/archive'
 import { createCanvas } from '@napi-rs/canvas'
 
@@ -31,6 +31,7 @@ test('package subpaths build, store and read a map without a demo or GPX', async
   assert.equal(map.origin, undefined)
   assert.equal(map.relative, true)
   assert.equal(map.model.widthM, 400)
+  assert.deepEqual(courseCircles(map.model.course, 128, 128), [])
   assert.deepEqual(map.transform, [400, 0, -200, 0, 400, -200])
   assert.equal(typeof (await import('o-vis/viewer')).mountViewer, 'function')
   assert.equal(typeof (await import('o-vis/editor')).mountEditor, 'function')

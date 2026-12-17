@@ -1,5 +1,5 @@
 import { fitScan } from './scan/dem.ts'
-import type { Edit, ElevationGrid, Model } from './scan/model.ts'
+import type { Edit, ElevationGrid, Model, Point } from './scan/model.ts'
 import type { Transform } from './scan/registration.ts'
 
 export interface Options {
@@ -25,6 +25,7 @@ export interface Place {
 
 export interface MapSettings {
   name: string
+  coursePoints?: Point[]
   attribution?: string
   transform?: Transform
   origin?: { lat: number, lon: number }
@@ -36,6 +37,8 @@ export interface MapSettings {
 // A published map has no source scan, processing inputs or participant data.
 export interface TerrainMap {
   name: string
+  /** Ordered page fractions: start triangle, each control visit, finish. */
+  coursePoints?: Point[]
   attribution?: string
   origin?: MapSettings['origin']
   transform: Transform
@@ -68,13 +71,14 @@ export function createMap(model: Model, settings: MapSettings): TerrainMap {
   const options = { ...defaults, ...settings.options }
   const relative = (!model.reference || options.source === 'scan') && !edits.some(edit => edit.kind === 'height')
   return {
-    name, attribution, model, relative, options,
+    name, attribution, model, relative, options, coursePoints: settings.coursePoints,
     origin: fit?.origin ?? settings.origin,
     transform: settings.transform ?? fit?.transform ?? [widthM, 0, -widthM / 2, 0, heightM, -heightM / 2],
   }
 }
 
 export { pageAt, worldAt, registerScan } from './scan/registration.ts'
+export { courseCircles } from './scan/course-circles.ts'
 export { projectGps, fitScan } from './scan/dem.ts'
 export type { Transform, Match } from './scan/registration.ts'
 export type { Edit, ElevationGrid, Job, Model, Point, Raster, Settings, Tie } from './scan/model.ts'

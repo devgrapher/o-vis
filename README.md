@@ -242,8 +242,10 @@ export const data: RaceData = {
 
 - Each track point is `[east, south, elevation]` in metres. `times` contains increasing elapsed seconds starting at zero and defaults to one sample per second. `breaks` lists the zero-based indices where disconnected segments begin. Set `timed: false` for a static route or `hasAltitude: false` to hide elevation metrics.
 - For either input, at least half of the [track samples](src/path.ts) must be inside the mapped area, with at least one drawable segment. If a track fails this check, verify the crop, origin, and south-positive Z axis.
-- `splits` contains cumulative seconds from 0 through the official finish. The last split trims any later recording. `controls` supplies one `[east, south]` position per split, including start and finish. Without control coordinates, the viewer uses recorded positions at the splits and omits explicit course lines and numbers. Top-level `splits` and `controls` override those in `data`.
-- `standings` is indexed like `splits`. Each item is `null` or `{ overall, split, tied?, rivals? }`. The first two fields are ranks. Each rival is `[previous cumulative seconds or null, leg seconds]`. The viewer uses rivals to estimate rank between controls. Supply `event`, `athlete`, `category`, `date`, `note`, and `places` for optional labels and context.
+- `splits` contains cumulative seconds from 0 through the official finish. The last split trims any later recording. Top-level `splits` and `controls` override those in `data`.
+- `map.coursePoints` draws the confirmed course even when there is no GPX or timing. If the map has no course, supply `controls` as one `[east, south]` position per split, including start and finish. The viewer omits course lines and numbers when neither is supplied.
+- To omit a missing time, pass `visits` alongside `splits`. For a missing second punch on a three-control course, use `visits: [0, 1, 3, 4]` and the four recorded times. The viewer retains the original numbers, skips comparisons between 1 and 3, and resumes at 3. Only timed visits on a matching course can be selected for replay.
+- `standings` is indexed like `splits`. Each item is `null` or `{ overall, split, tied?, rivals?, pointRivals? }`. The first two fields give the cumulative and leg ranks. Set `split: 0` for a cumulative result without a ranked leg. Each rival is `[previous cumulative seconds or null, leg seconds]`. The viewer uses rivals to estimate rank between controls. When some rivals only have a cumulative result, supply all comparable cumulative times in seconds as `pointRivals` for the exact punch. Supply `event`, `athlete`, `category`, `date`, `note`, and `places` for optional labels and context.
 
 ## Terrain reconstruction
 
@@ -253,7 +255,7 @@ The [browser worker](src/scan/analysis.worker.ts) and Node.js run the same pixel
 2. **Find contour ink.** [Colour filtering](src/scan/elevation.ts) removes pavement, blended building edges, small marks and solid patches. In automatic mode the builder first filters at maximum sensitivity. It then picks the lowest 10% step that admits at least 80% of the remaining stroke colours, falling back to 50% if no strokes survive. It repeats the filtering at the selected setting. This depends only on the cropped image. The resulting `model.sensitivity` is a number from 0 to 1 and is omitted from replay archives.
 3. **Trace lines.** [Centreline tracing](src/scan/contours.ts) thins the mask, splits paths at junctions, and bridges short gaps when the two endpoints agree in direction and have no intervening line. The extracted-contour layer shows the detected ink. The height solver also uses the inferred connections.
 4. **Fit heights.** [The solver](src/scan/contour-height.ts) assigns a target elevation to each trace. Neighbours on the same slope normally differ by one printed interval. Contours facing each other across a ridge or stream can have the same elevation. The solver fits these targets on the terrain triangles and smooths the surface between lines.
-5. **Apply corrections and classify features.** [Height anchors](src/scan/model.ts) adjust the fitted surface. One anchor shifts the elevation baseline. Multiple anchors interpolate corrections across the map. [Land cover](src/scan/cover.ts) determines ground colours and placements for vegetation, buildings, and rocks. Purple course ink produces a separate display mask. Course order and control coordinates come from replay data.
+5. **Apply corrections and classify features.** [Height anchors](src/scan/model.ts) adjust the fitted surface. One anchor shifts the elevation baseline. Multiple anchors interpolate corrections across the map. [Land cover](src/scan/cover.ts) determines ground colours and placements for vegetation, buildings, and rocks. Purple course ink produces a separate display mask.
 6. **Render the result.** The [editor](src/scan/view.ts) and [viewer](src/scene.ts) use Three.js. The [replay surface](src/scan/replay-surface.ts) shares the terrain's triangle interpolation with the path and runner. An optional regional grid extends the scene beyond the scan. Vertical exaggeration defaults to 1.5× and leaves measured heights unchanged.
 
 ### Height modes
@@ -289,12 +291,14 @@ A small spread shows that the fitted line is level. It cannot establish whether 
 
 A `.ovis` v1 archive is a replay snapshot. It stores **one selected height grid**, the map dimensions, coordinate transform, optional GPS origin, attribution, display options, ground RGBA, contour and course masks, objects, and the cropped map texture.
 
+The optional `coursePoints` array holds 3–256 normalized page positions `{ u, v }` from 0 to 1. Supply the start triangle, each visit in course order (including repeat visits), and the finish. Use `courseCircles(model.course, model.ground.width, model.ground.height)` from `o-vis/map` to suggest unordered control centres. Confirm the order and endpoints against the printed course before saving. The start triangle is independent of the timed start.
+
 | Operation | Result |
 | --- | --- |
 | `packMap(terrainMap, texture)` | Synchronous `application/octet-stream` Blob. Supply a texture Blob with MIME type `image/png`, `image/jpeg`, or `image/webp`. |
 | `await unpackMap(blob)` | `{ map, texture }` with a `TerrainMap` and the encoded image. The saved grid is available as `map.model.heights`. |
 | `await saveMap(replayMap)` | Browser shortcut that encodes the original canvas as PNG and packs the map. |
-| `await openMap(blob)` | Browser shortcut that decodes the texture into a canvas and returns a `ReplayMap`. |
+| `await openMap(blob)` | Browser shortcut that decodes the texture into a canvas and returns a `ReplayMap`. Also accepts the object returned by `unpackMap` to reuse the original encoded texture when saving edits. |
 
 The [archive reader](src/archive.ts) accepts files up to 160 MiB. `openMap` limits the decoded texture to 20 million pixels. The archive omits GPX tracks, results, the editable project, source DEM, alternative height grids, and surrounding scenery. A printed course remains visible in the original texture.
 
