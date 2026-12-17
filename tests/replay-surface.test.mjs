@@ -109,6 +109,9 @@ test('Dosolsan mesh covers all world corners and shares the exact surface sample
 
 test('rejects empty masks and invalid or distant registrations before rendering', () => {
   const heights = new Float32Array(9)
+  for (const exaggeration of [-.1, NaN, Infinity]) {
+    assert.throws(() => replaySurface(model(3, 3), heights, transform, dem, exaggeration, false))
+  }
   for (const fit of [[1, 0, 0, 0, 1, 0], [100, 100, 0, 100, 100, 0], [100, 0, 5000, 0, 100, 5000]]) {
     assert.throws(() => replaySurface(model(3, 3), heights, fit, dem, 1, false))
   }

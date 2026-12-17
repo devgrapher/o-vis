@@ -130,6 +130,14 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     }
   }
 
+  function updateBoost() {
+    const boost = input('boost')
+    const label = boost.valueAsNumber === 0 ? '0× 평면' : boost.value + '×'
+    get('boost-value').textContent = label
+    boost.setAttribute('aria-valuetext', label)
+    boost.style.setProperty('--pct', boost.valueAsNumber / Number(boost.max) * 100 + '%')
+  }
+
   function display(): Display {
     const flat = layer === 'flat'
     const land = layer === 'land'
@@ -141,9 +149,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     modes.forEach(b => b.setAttribute('aria-pressed', String(b.value === layer)))
     for (const id of ['trees', 'landmarks', 'course']) input(id).disabled = !land
     input('boost').disabled = get<HTMLSelectElement>('elevation-source').disabled = button('export').disabled = flat
-    const boost = input('boost')
-    get('boost-value').textContent = boost.value + '×'
-    boost.style.setProperty('--pct', (boost.valueAsNumber - 1) * 50 + '%')
+    updateBoost()
     get('how').querySelector('span')!.textContent = current === 'matching' ? '번호를 선택하고 원본에서 컨트롤 중심을 누르세요' :
       current === 'editor' ? '원본 위에 보정할 위치를 표시하세요' :
       current === 'review' ? '등고선을 눌러 고도 확인 · 드래그로 이동 · 휠로 확대' :
@@ -154,7 +160,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     get('range').textContent = Math.round(min) + ' – ' + Math.round(max) + ' m'
     get('method').textContent = base ? '표고 자료 원본' : anchored ? '입력 고도 우선' :
       !model.coverage ? assisted ? '평균 표고' : '등고선 없음' : assisted ? '등고선 기준 · 표고 참고' : '지도 등고선'
-    const warning = base ? '' : assisted && project.settings.invert ?
+    const warning = base || settings.exaggeration === 0 ? '' : assisted && project.settings.invert ?
       '복원한 지형의 높낮이가 뒤집혀 있습니다. 직접 보정에서 높낮이 뒤집기를 확인하세요.' :
       !model.coverage && assisted && !anchored ? '등고선을 찾지 못해 평균 표고로 평평하게 표시합니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
       !model.coverage ? '갈색 등고선을 찾지 못했습니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
@@ -263,6 +269,12 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
   }
 
   async function build(next: Project, reset: boolean, matches = reset ? [] : work.matches, file?: File) {
+    const settings = reset ? { ...defaults } : options()
+    if (reset) {
+      // A new crop resets registration but keeps the current vertical scale.
+      if (next.scan.canvas === project?.scan.canvas) settings.exaggeration = input('boost').valueAsNumber
+      else if (input('start-flat').checked) settings.exaggeration = 0
+    }
     const signal = begin('스캔의 색상을 분석하는 중')
     try {
       if (current === 'editor') {
@@ -273,7 +285,6 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
       if (signal.aborted) return
       const result = await reconstruct(next, loading, signal)
       if (signal.aborted) return
-      const settings = reset ? defaults : options()
       if (!reset && current === 'editor' &&
           (settings.source === 'dem' || next.settings.dem !== project.settings.dem)) settings.source = 'guided'
       show({ ...result, matches, options: settings }, reset)
@@ -359,10 +370,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
       view.update(display())
     }
     for (const id of ['trees', 'landmarks', 'course', 'contours', 'elevation-source']) input(id).onchange = () => view.update(display())
-    input('boost').oninput = () => {
-      get('boost-value').textContent = input('boost').value + '×'
-      input('boost').style.setProperty('--pct', (input('boost').valueAsNumber - 1) * 50 + '%')
-    }
+    input('boost').oninput = updateBoost
     input('boost').onchange = () => view.update(display())
     get('plus').onclick = () => view.zoom(1.4)
     get('minus').onclick = () => view.zoom(1 / 1.4)

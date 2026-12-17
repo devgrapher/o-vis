@@ -33,6 +33,46 @@ test('colour under course ink, contours and north lines follows surrounding land
   assert.ok(cover.every(value => value === C.Dense))
 })
 
+test('cyan lake fill survives JPEG colour variation and course overprints', () => {
+  // Colours sampled from the December Wirye Lake Park sprint map.
+  const cyan = [[71, 225, 225], [68, 227, 223], [57, 229, 217], [70, 225, 227]]
+  const cover = scan((x, y) => {
+    if (x < 20 || x >= 60) return green
+    if (x >= 36 && x <= 44) return purple
+    if (x === 28 && y === 30) return [110, 139, 121]
+    if (y === 35) return brown
+    return cyan[(x + y) % cyan.length]
+  })
+  for (let y = 0; y < 64; y++) {
+    assert.ok(cover.slice(y * 80 + 20, y * 80 + 60).every(value => value === C.Water))
+    assert.equal(cover[y * 80 + 19], C.Dense)
+    assert.equal(cover[y * 80 + 60], C.Dense)
+  }
+})
+
+test('tree crowns, bushes and baked shadows stay off water on a non-square raster grid', () => {
+  const classes = new Uint8Array(80 * 64).fill(C.Thicket)
+  for (let y = 16; y < 48; y++) classes.fill(C.Water, y * 80 + 20, y * 80 + 60)
+  const { objects, ground } = generateCover(classes, 80, 64, 160, 64)
+  const kinds = new Set()
+  let alongBank = 0
+  for (let i = 0; i < objects.length; i += 6) {
+    const dx = Math.max(0, Math.abs(objects[i] * 160 - 80) - 40)
+    const dy = Math.max(0, Math.abs(objects[i + 1] * 64 - 32) - 16)
+    const clearance = Math.hypot(dx, dy) - objects[i + 3]
+    assert.ok(clearance >= 0)
+    if (clearance < 2) alongBank++
+    kinds.add(objects[i + 4])
+  }
+  assert.ok(alongBank > 0)
+  assert.deepEqual(kinds, new Set([0, 1, 2]))
+  const waterOnly = generateCover(classes.fill(C.Water), 80, 64, 160, 64)
+  for (let y = 16; y < 48; y++) {
+    const start = 4 * (y * 80 + 20), end = 4 * (y * 80 + 60)
+    assert.deepEqual(ground.slice(start, end), waterOnly.ground.slice(start, end))
+  }
+})
+
 test('vertical green hatching produces low vegetation', () => {
   const cover = scan(x => x % 4 < 2 ? green : white)
   assert.equal(cover[25 * 80 + 31], C.Understory)

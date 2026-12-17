@@ -5,6 +5,7 @@ import { packMap, unpackMap } from '../src/archive.ts'
 import { buildTerrain } from '../src/builder.ts'
 import { raceFromPoints } from '../src/gpx.ts'
 import { createMap } from '../src/map.ts'
+import { mapSurface } from '../src/path.ts'
 import { fitScan, projectGps } from '../src/scan/dem.ts'
 import { heightAt } from '../src/scan/model.ts'
 import { pageAt, worldAt } from '../src/scan/registration.ts'
@@ -197,8 +198,26 @@ test('archives preserve a host-supplied transform and WGS84 origin without refer
   near(v, .17)
 })
 
+test('a flat replay archive retains its selected relief and contour mask', async () => {
+  const { map: built, texture } = await published()
+  const flat = createMap(built.model, { name: 'Sprint', edits: ties, options: { source: 'dem', exaggeration: 0 } })
+  const { map } = await unpackMap(packMap(flat, texture))
+  assert.equal(map.options.exaggeration, 0)
+  assert.deepEqual(map.model.heights, built.model.reference)
+  assert.deepEqual(map.model.contours, built.model.contours)
+  const replay = mapSurface(map)
+  assert.ok(replay.positions.every((n, i) => i % 3 !== 1 || n === 0))
+  const { x, z } = worldAt(map.transform, .2, .75)
+  near(replay.terrain(x, z), 0)
+  map.options.exaggeration = 1
+  near(mapSurface(map).terrain(x, z), 4.5)
+})
+
 test('packing rejects invalid metadata, payload arrays and empty textures', async () => {
   const { map, texture } = await published()
+  for (const exaggeration of [-.1, NaN, Infinity, 11]) {
+    assert.throws(() => packMap({ ...map, options: { ...map.options, exaggeration } }, texture), /지도/)
+  }
   assert.throws(() => packMap({ ...map, transform: [1, 0, 0, 0, -1, 0] }, texture), /지도/)
   assert.throws(() => packMap({ ...map, name: '한'.repeat(22000) }, texture), /지도/)
   assert.throws(() => packMap({ ...map, origin: { lat: 0, lon: 190 } }, texture), /지도/)

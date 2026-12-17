@@ -11,7 +11,9 @@ const paving = 14
 function ink(r: number, g: number, b: number) {
   // Ignore overprinted purple/red course marks and orange-brown earth symbols.
   if (r - g > 14 && b > g - 6) return unknown
-  if (b - r > 24 && b - g > 5) return C.Water
+  // Cyan lake fills can have equal blue and green. Allow a small green
+  // shift from JPEG compression in proportion to the strength of the ink.
+  if (b - r > 24 && g - b <= .2 * (b - r)) return C.Water
   const high = Math.max(r, g, b)
   const chroma = high - Math.min(r, g, b)
   if ((high < 100 && chroma < 42) || (high < 154 && chroma < 21)) return C.Path
@@ -183,6 +185,8 @@ export function classifyCover(pixels: Uint8ClampedArray, width: number, height: 
     let best: number = C.Forest
     for (let c = C.Light; c <= C.Rough; c++) if (votes[c] > votes[best]) best = c
     if (votes[C.Restricted] >= 8 && votes[C.Restricted] > votes[best]) best = C.Restricted
+    // Repair speckled lake fills without spreading narrow streams into the bank.
+    if (votes[C.Water] > 12 || (value === unknown && votes[C.Water] > votes[best])) best = C.Water
     if (value === unknown && !votes[best]) {
       for (let r = 3; r <= 12 && !votes[best]; r++) {
         for (let d = -1; d <= 1; d++) {
@@ -191,7 +195,7 @@ export function classifyCover(pixels: Uint8ClampedArray, width: number, height: 
           if (y >= r) votes[raw[i + (d - width) * r]]++
           if (d) votes[raw[i + d * r]]++
         }
-        for (let c = C.Light; c <= C.Rough; c++) if (votes[c] > votes[best]) best = c
+        for (let c = C.Light; c <= C.Water; c++) if (votes[c] > votes[best]) best = c
         if (votes[C.Restricted] > votes[best]) best = C.Restricted
       }
     }
@@ -275,6 +279,22 @@ export function generateCover(classes: Uint8Array, width: number, height: number
   const objects: number[] = []
   const stepX = widthM / width, stepY = heightM / height
   const limit = 45000
+  // Keep the full crown or bush off water, using its radius in metres and
+  // the nearest point of each raster cell rather than just the trunk pixel.
+  function overlapsWater(u: number, v: number, radius: number) {
+    const cx = u * width, cy = v * height
+    const left = Math.max(0, Math.floor(cx - radius / stepX)), right = Math.min(width, cx + radius / stepX)
+    const top = Math.max(0, Math.floor(cy - radius / stepY)), bottom = Math.min(height, cy + radius / stepY)
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        if (classes[y * width + x] !== C.Water) continue
+        const dx = Math.max(0, x - cx, cx - x - 1) * stepX
+        const dy = Math.max(0, y - cy, cy - y - 1) * stepY
+        if (dx * dx + dy * dy < radius * radius) return true
+      }
+    }
+    return false
+  }
   function place(u: number, v: number, size: number, radius: number, kind: number, tint: number) {
     if (objects.length >= limit * 6) return
     objects.push(u, v, size, radius, kind, tint)
@@ -285,7 +305,7 @@ export function generateCover(classes: Uint8Array, width: number, height: number
     for (let y = Math.max(0, Math.ceil(cy - ry)); y <= Math.min(height - 1, cy + ry); y++) {
       for (let x = Math.max(0, Math.ceil(cx - rx)); x <= Math.min(width - 1, cx + rx); x++) {
         const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
-        if (d >= 1) continue
+        if (d >= 1 || (kind < 3 && classes[x + width * y] === C.Water)) continue
         const p = 4 * (x + width * y)
         ground[p] *= .68 + d * .32
         ground[p + 1] *= .78 + d * .22
@@ -328,6 +348,7 @@ export function generateCover(classes: Uint8Array, width: number, height: number
         const kind = bush ? 2 : random(seed + 4) < .4 + grain(col / 12, row / 12) ? 0 : 1
         const size = bush ? 1 + random(seed + 5) * 2.3 : 7 + random(seed + 5) * 9
         const radius = bush ? 1.1 + size * .45 : size * (kind === 0 ? .29 : .35)
+        if (overlapsWater(u, v, radius)) continue
         place(u, v, size, radius, kind, foliage[kind][Math.floor(random(seed + 6) * 4)])
       }
     }

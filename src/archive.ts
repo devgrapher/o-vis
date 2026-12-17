@@ -34,7 +34,7 @@ function validateHeader(h: Header) {
       !Number.isSafeInteger(h.textureBytes) || h.textureBytes < 1 ||
       !['guided', 'scan', 'dem'].includes(h.options?.source) ||
       ![h.options.trees, h.options.landmarks, h.options.contours, h.options.course].every(b => typeof b === 'boolean') ||
-      !Number.isFinite(h.options.exaggeration) || h.options.exaggeration <= 0 || h.options.exaggeration > 10) throw invalid()
+      !Number.isFinite(h.options.exaggeration) || h.options.exaggeration < 0 || h.options.exaggeration > 10) throw invalid()
   const [a, b, , d, e] = h.transform
   if (a * e - b * d < .5 * h.widthM * h.heightM ||
       Math.abs(Math.hypot(a, d) - h.widthM) > .01 || Math.abs(Math.hypot(b, e) - h.heightM) > .01) throw invalid()

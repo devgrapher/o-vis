@@ -80,7 +80,7 @@ export function replaySurface(model: Model, heights: Float32Array, transform: Tr
   }
   if (![cols, rows].every(n => Number.isInteger(n) && n >= 2 && n <= 1024) ||
       heights.length !== cols * rows || !heights.every(Number.isFinite) || !Number.isFinite(originHeightM) ||
-      !Number.isFinite(exaggeration) || exaggeration <= 0) throw new Error('지형 격자와 고도값을 확인하세요.')
+      !Number.isFinite(exaggeration) || exaggeration < 0) throw new Error('지형 격자와 고도값을 확인하세요.')
   const corners = grid ? [-.5, .5].flatMap(x => [-.5, .5].map(z =>
     pageAt(transform, x * grid.widthM, z * grid.heightM))) : []
   const h = axis(cols, width, corners.map(p => p.u))

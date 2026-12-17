@@ -172,6 +172,8 @@ export function setupDialog(root: ShadowRoot, build: (p: Project, reset: boolean
   return (project: Project, { model, gpx }: { model?: Model, gpx?: File }) => {
     current = project
     form.querySelector<HTMLElement>('#setup-track')!.hidden = !!model
+    form.querySelector<HTMLElement>('#flat-option')!.hidden = !!model
+    input('start-flat').checked = false
     selectTrack(gpx)
     const calibrated = project.transform || project.settings.edits.some(e => e.kind === 'tie')
     registered = model && calibrated ? { widthM: model.widthM, heightM: model.heightM } : undefined

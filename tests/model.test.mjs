@@ -59,6 +59,26 @@ test('printed heights take precedence over the base and inversion at sub-grid lo
   assert.equal(base[0], 478)
 })
 
+test('zero exaggeration flattens the editor and replay including the surrounding DEM', () => {
+  const heights = Float32Array.of(50, 80, 90, 60)
+  const model = {
+    cols: 2, rows: 2, widthM: 100, heightM: 80, heights,
+    ground: { width: 2, height: 2, data: new Uint8ClampedArray(16).fill(255) },
+  }
+  const { grid, y, floor } = surface(model, heights, 0)
+  assert.ok(y.every(n => n === 0))
+  assert.ok(floor < 0)
+  const position = grid.getAttribute('position')
+  for (let i = 0; i < position.count; i++) close(position.getY(i), 0)
+  const dem = { cols: 2, rows: 2, widthM: 200, heightM: 160, unitM: 1, data: Float32Array.of(10, 20, 30, 40) }
+  const { transform } = createMap(model, { name: 'Sprint' })
+  const replay = replaySurface(model, heights, transform, dem, 0, true)
+  assert.ok(replay.positions.every((n, i) => i % 3 !== 1 || n === 0))
+  close(replay.terrain(-50, -40), 0)
+  close(replay.terrain(90, 60), 0)
+  assert.deepEqual([...heights], [50, 80, 90, 60])
+})
+
 test('Dosolsan scan, elevation and course align on the same visible mesh under rotation and zoom', async t => {
   const scan = await loadImage('public/data/course.webp')
   const ctx = createCanvas(1024, 2048).getContext('2d')

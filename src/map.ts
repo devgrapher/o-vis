@@ -4,6 +4,7 @@ import type { Transform } from './scan/registration.ts'
 
 export interface Options {
   source: 'guided' | 'scan' | 'dem'
+  /** Vertical display scale. Zero flattens the terrain while preserving measured heights. */
   exaggeration: number
   trees: boolean
   landmarks: boolean

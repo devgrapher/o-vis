@@ -27,6 +27,8 @@ Open the local URL printed by Vite. The demo controls are in Korean.
 3. Compare the terrain, the original map draped over the terrain, and the flat scan. Click to inspect elevation. Use [contour inspection](#contour-inspection) to find suspect lines. Manual corrections let you set known elevations or invert relief. **Changing the crop clears the registration, elevation data, and edits.**
 4. Open the map in the viewer. Load a GPX to replay a run, or explore the terrain directly. Select **Save map file** to download a `.ovis` archive. Reopening it goes straight to the viewer. Keep the source scan and calibration inputs for future edits.
 
+For a sprint map, choose **평면 지형으로 시작** when importing the scan or set **높이 강조** to **0×** in the editor. The ground becomes flat while buildings and vegetation keep their height. Increase the slider to restore the relief.
+
 Drag to rotate and use the wheel or a pinch gesture to zoom. During timed replay, click the map to focus it, press Space to play or pause, and use the arrow keys to move 10 seconds. The camera can follow the runner, frame the entire course, or switch views automatically.
 
 ### Align a scan with a GPX
@@ -269,6 +271,8 @@ Where the uphill side is unclear, the guided solver uses neighbouring lines and 
 ### Corrections and display options
 
 - In the two contour modes, the builder applies `invert` before `{ kind: 'height', point: { u, v }, meters }` corrections. Without a DEM, a known height anchors an otherwise relative surface.
+- Set `options.exaggeration` to `0` for a flat 3D map. This applies to the editor, replay, and GLB export. The `.ovis` archive keeps the selected height grid and contour mask alongside the display setting. Elevation inspection and GPX altitude statistics still use the underlying data.
+- The builder detects blue and cyan water, including narrow gaps under course ink. It keeps tree crowns, bushes, and their shadows off detected water.
 - The default display options enable `trees` and `landmarks` and disable the extracted `contours` and `course` overlays. In the viewer, switching to the printed map hides 3D vegetation, structures, and added course lines to keep the symbols readable.
 
 ## Contour inspection
