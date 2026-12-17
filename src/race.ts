@@ -23,8 +23,10 @@ export interface RaceData {
   breaks?: number[]
   timed?: boolean
   hasAltitude?: boolean
-  /** Cumulative seconds including start (0) and finish. */
+  /** Playback seconds for each visit, including start (0) and finish. */
   splits?: number[]
+  /** Official cumulative seconds when GPS playback reaches the visits at different times. */
+  resultSplits?: number[]
   /** One position per split. Omit to use the recorded positions. */
   controls?: Position[]
   distance?: number
@@ -53,7 +55,7 @@ export function interpolatePoint(a: TrackPoint, b: TrackPoint, fraction: number)
 }
 
 export class Race {
-  readonly data: Required<RaceData>
+  readonly data: Required<Omit<RaceData, 'resultSplits'>> & Pick<RaceData, 'resultSplits'>
   readonly results: (Result | null)[]
   readonly duration: number
   readonly hasControls: boolean
@@ -81,6 +83,9 @@ export class Race {
     this.duration = splits.at(-1)!
     if (!validTimes(splits) || this.duration > times.at(-1)!) {
       throw new Error('출발(0초)부터 도착까지의 누적 구간 기록이 GPS 기록 범위 안에 있어야 합니다.')
+    }
+    if (data.resultSplits && (data.resultSplits.length !== splits.length || !validTimes(data.resultSplits))) {
+      throw new Error('재생 지점별로 출발부터 도착까지의 누적 기록을 확인하세요.')
     }
     if (visits && (visits.length !== splits.length || !validTimes(visits) || !visits.every(Number.isSafeInteger))) {
       throw new Error('출발(0번)부터 도착까지 기록에 대응하는 방문 순서를 확인하세요.')
@@ -119,6 +124,7 @@ export class Race {
       track, times, splits, controls, distance: total, ascent, breaks,
       timed: data.timed ?? true, hasAltitude: data.hasAltitude ?? true,
     }
+    if (data.resultSplits) this.data.resultSplits = data.resultSplits.slice()
     if (!controls.length) {
       for (const split of splits) {
         const { x, z } = this.at(split)
@@ -214,8 +220,15 @@ export class Race {
     let rank = 1
     let ahead = Infinity
     let behind = Infinity
+    // The track and camera use GPS time. Compare rivals on the race clock.
+    const { resultSplits } = this.data
+    let runnerTime = second
+    if (resultSplits) {
+      runnerTime = official ? resultSplits[destination] :
+        mix(resultSplits[destination - 1], resultSplits[destination], (second - start) / (end - start))
+    }
     function compare(elapsed: number) {
-      const difference = elapsed - second
+      const difference = elapsed - runnerTime
       if (difference < 0) {
         rank++
         ahead = Math.min(ahead, -difference)

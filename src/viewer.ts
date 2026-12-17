@@ -136,7 +136,7 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
     const arrow = get<SVGElement>('#leg .lucide-arrow-right')
     const scope = new AbortController()
     const { signal } = scope
-    let time = 0, speed = 60, previous = 0, frame = 0, activeUntil = 0
+    let time = 0, targetTime = 0, speed = 60, previous = 0, frame = 0, activeUntil = 0
     let playing = false, immediate = true
     let view: TerrainView
     let profile: Profile | undefined, standings: Standings | undefined
@@ -179,7 +179,10 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
         const dt = clamp((now - previous) / 1000, 0, .25)
         previous = now
         if (playing) {
-          time = Math.min(duration, time + dt * speed)
+          // Render the punch itself once, even if a fast frame crosses it.
+          // Carry the remainder forward so the clock keeps the selected speed.
+          targetTime = Math.min(duration, targetTime + dt * speed)
+          time = splits.find(t => t > time && t <= targetTime) ?? targetTime
           if (time === duration) playback(false)
           metrics()
         }
@@ -202,6 +205,7 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
         immediate = true
       }
       playing = next
+      targetTime = time
       const finished = time === duration
       const action = playing ? '일시 정지' : finished ? '다시 재생' : '재생'
       play.replaceChildren(createElement(playing ? Pause : finished ? RotateCcw : Play))
@@ -214,6 +218,7 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
     function seek(seconds: number) {
       if (!timed || !Number.isFinite(seconds)) return
       time = clamp(seconds, 0, duration)
+      targetTime = time
       immediate = true
       if (!playing || time === duration) playback(false)
       metrics(true)

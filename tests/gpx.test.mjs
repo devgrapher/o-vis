@@ -178,6 +178,28 @@ test('an absent leg suppresses interpolation even when rival legs or point-only 
   assert.equal(race.standingAt(60).behind, 1)
 })
 
+test('GPS punch cues use official times for gaps without joining across a missing visit', () => {
+  const data = {
+    track: [[0, 0, 0], [60, 0, 0]], times: [0, 60],
+    splits: [0, 10, 30, 40, 60], resultSplits: [0, 20, 45, 55, 60],
+  }
+  const race = new Race(data, [
+    null, { overall: 2, split: 2, rivals: [[0, 16], [0, 24]] },
+    { overall: 2, split: 0, pointRivals: [42, 48] },
+    { overall: 2, split: 2, rivals: [[42, 8], [48, 12]] },
+    { overall: 2, split: 2, pointRivals: [54, 65] },
+  ], [0, 1, 3, 4, 5])
+  assert.deepEqual(race.standingAt(5), { official: false, rank: 2, ahead: 2, behind: 2 })
+  assert.deepEqual(race.standingAt(10), { official: true, rank: 2, ahead: 4, behind: 4 })
+  assert.equal(race.standingAt(20), null)
+  assert.deepEqual(race.standingAt(30), { official: true, rank: 2, ahead: 3, behind: 3 })
+  assert.deepEqual(race.standingAt(35), { official: false, rank: 2, ahead: 4, behind: 4 })
+  assert.deepEqual(race.standingAt(60), { official: true, rank: 2, ahead: 6, behind: 5 })
+  for (const resultSplits of [[0, 10, 60], [0, 10, 10, 30, 60]]) {
+    assert.throws(() => new Race({ ...data, resultSplits }), /누적 기록/)
+  }
+})
+
 test('mapped controls retain positions and repeated visits independently of recording and clock coverage', () => {
   const map = {
     transform: [0, -100, 30, 200, 0, -10],

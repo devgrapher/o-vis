@@ -1,6 +1,6 @@
 import { Race, shortClock } from './race.ts'
 
-const displaySeconds = 2.5
+const displaySeconds = 1.5
 const scaleSeconds = 20 * 60
 
 function showGap(root: ShadowRoot, side: 'ahead' | 'behind', seconds: number | null, previous: number | null) {
@@ -20,7 +20,8 @@ export class Standings {
   private label: HTMLElement
   private rank: HTMLElement
   private bubble: HTMLElement
-  private recent: { id: number, age: number }[] = []
+  private punch = -1
+  private age = 0
   private previous = -1
 
   constructor(private race: Race, private root: ShadowRoot) {
@@ -29,11 +30,12 @@ export class Standings {
     this.bubble = root.getElementById('runner-label')!
   }
 
-  private updateRank(time: number, seek: boolean) {
+  private updateRank(time: number) {
     const standing = this.race.standingAt(time)
     const earlier = this.race.standingAt(time - 20)
     const finished = time === this.race.duration
-    this.label.textContent = finished ? '최종 순위' : seek && standing?.official ? '공식 종합' : '종합 추정'
+    this.label.textContent = finished ? '최종 순위' :
+      this.punch > 0 ? this.race.visits[this.punch] + '번 종합' : '종합 추정'
     this.rank.textContent = standing ? standing.rank + '위' : '—'
 
     // Reset the trend when overtaking changes which positions we compare.
@@ -43,7 +45,7 @@ export class Standings {
   }
 
   private splitRow(id: number) {
-    const { splits } = this.race.data
+    const splits = this.race.data.resultSplits ?? this.race.data.splits
     const result = this.race.results[id]
     const row = document.createElement('span')
     row.className = 'punch'
@@ -64,34 +66,31 @@ export class Standings {
 
   update(time: number, speed: number, seek = false) {
     if (!seek && time === this.previous) return
+    const splits = this.race.data.splits
+    const before = this.punch
+    const id = splits.indexOf(time, 1)
+    if (seek || id > 0) {
+      this.punch = id
+      this.age = 0
+    } else if (this.punch > 0) {
+      this.age += (time - this.previous) / speed
+      const halfway = (splits[this.punch] + splits[this.punch + 1]) / 2
+      if (this.age >= displaySeconds || time >= halfway || this.race.inGap(time)) this.punch = -1
+    }
+    // The bubble and comparison share one punch until live estimates resume.
+    const changed = seek || this.punch !== before
     if (this.race.results.length &&
-        (seek || time === this.race.duration || Math.floor(time) !== Math.floor(this.previous))) {
-      this.updateRank(time, seek)
+        (changed || (this.punch < 0 && Math.floor(time) !== Math.floor(this.previous)))) {
+      this.updateRank(this.punch > 0 ? splits[this.punch] : time)
     }
 
-    // Age badges in playback seconds. Pausing holds them, and fast playback
-    // can show consecutive punches together.
-    const before = this.recent.length
-    if (seek) this.recent = []
-    const elapsed = (time - this.previous) / speed
-    for (const entry of this.recent) entry.age += elapsed
-    this.recent = this.recent.filter(entry => entry.age < displaySeconds)
-    const from = seek ? time - 5 : this.previous
-    const splits = this.race.data.splits
-    for (let id = 1; id < splits.length; id++) {
-      if (splits[id] > from && splits[id] <= time) {
-        this.recent.push({ id, age: (time - splits[id]) / speed })
-      }
-    }
     const showStartUntil = Math.min(30, splits[1], this.race.duration / 4)
     const start = time < showStartUntil
-    const last = this.recent.at(-1)?.id
-    const control = last ? String(this.race.visits[last]) : ''
-    if (seek || before !== this.recent.length || this.bubble.dataset.control !== control || start !== (this.previous < showStartUntil)) {
-      this.bubble.dataset.control = control
-      this.bubble.hidden = !start && !last
-      this.bubble.replaceChildren(...this.recent.map(entry => this.splitRow(entry.id)))
-      if (start) this.bubble.textContent = '출발'
+    if (changed || start !== (this.previous < showStartUntil)) {
+      this.bubble.dataset.control = this.punch > 0 ? String(this.race.visits[this.punch]) : ''
+      this.bubble.hidden = !start && this.punch < 0
+      if (this.punch > 0) this.bubble.replaceChildren(this.splitRow(this.punch))
+      else this.bubble.textContent = start ? '출발' : ''
     }
     this.previous = time
   }
