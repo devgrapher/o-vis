@@ -2,7 +2,7 @@ import { parseGpx, type GpxPoint } from '../gpx.ts'
 import { clock } from '../race.ts'
 import { fitScan, projectGps } from './dem.ts'
 import { projectTrack, type GpxMatch } from './gpx-fit.ts'
-import { punchSamples, validTiming, type PunchTiming } from './punches.ts'
+import { punchSamples, validTiming, type PunchSample, type PunchTiming } from './punches.ts'
 import { pageAt } from './registration.ts'
 import type { Model, Tie } from './model.ts'
 
@@ -80,6 +80,7 @@ export class GpxPreview {
   private slider: HTMLInputElement
   private canvas: HTMLCanvasElement
   private visit: HTMLSelectElement
+  private samples: PunchSample[]
 
   constructor(private root: ShadowRoot, readonly data: Track) {
     const { path, points, name, timing, punches } = data
@@ -96,18 +97,16 @@ export class GpxPreview {
     slider.value = '0'
     const visit = this.visit = root.querySelector<HTMLSelectElement>('#punch-visit')!
     const offset = punches?.offset ?? timing?.startOffsetSeconds
-    visit.replaceChildren(new Option('경로에서 직접 선택', ''))
-    if (timing && validTiming(timing) && offset !== undefined && points[0].timeMs !== undefined) {
-      for (const p of punchSamples(points, timing, offset)) {
-        const time = clock((points[p.index].timeMs! - points[0].timeMs!) / 1000)
-        visit.add(new Option(p.visit + '번 · GPX ' + time, String(p.index)))
-      }
+    this.samples = timing && validTiming(timing) && offset !== undefined && points[0].timeMs !== undefined
+      ? punchSamples(points, timing, offset) : []
+    visit.replaceChildren()
+    for (const p of this.samples) {
+      const time = clock((points[p.index].timeMs! - points[0].timeMs!) / 1000)
+      visit.add(new Option(p.visit + '번 · GPX ' + time, String(p.index)))
     }
-    root.getElementById('punch-picker')!.hidden = visit.length <= 1
-    visit.onchange = () => {
-      if (visit.value) slider.value = visit.value
-      this.drawPicker()
-    }
+    visit.add(new Option('경로에서 직접 선택', ''))
+    root.getElementById('punch-picker')!.hidden = !this.samples.length
+    visit.onchange = () => this.drawPicker()
     slider.oninput = () => { visit.value = ''; this.drawPicker() }
     canvas.onclick = event => {
       const rect = canvas.getBoundingClientRect()
@@ -122,12 +121,31 @@ export class GpxPreview {
       slider.value = String(selected)
       this.drawPicker()
     }
-    this.drawPicker()
+    this.nextVisit([])
   }
 
   get point() { return this.data.points[this.slider.valueAsNumber] }
 
+  get selectedVisit(): number | undefined { return this.samples[this.visit.selectedIndex]?.visit }
+
+  nextVisit(used: Tie[]): void {
+    const next = this.samples.find(({ index, visit }) => {
+      const { lat, lon } = this.data.points[index]
+      const matched = this.data.punches?.visits.indexOf(visit) ?? -1
+      const anchor = this.data.ties[matched]
+      return !used.some(p => p.lat === lat && p.lon === lon ||
+        anchor && p.lat === anchor.lat && p.lon === anchor.lon)
+    })
+    this.visit.value = next ? String(next.index) : ''
+    this.drawPicker()
+  }
+
   private drawPicker() {
+    this.root.getElementById('track-scrub')!.hidden = !!this.visit.value
+    if (this.visit.value) {
+      this.slider.value = this.visit.value
+      return
+    }
     const i = this.slider.valueAsNumber, points = this.data.points
     this.slider.style.setProperty('--pct', i / (points.length - 1) * 100 + '%')
     this.root.getElementById('track-label')!.textContent = this.point.timeMs === undefined
@@ -145,11 +163,21 @@ export class GpxPreview {
   }
 
   update(fit: ReturnType<typeof fitScan> | undefined, model: Model) {
+    let left = 1, right = 0, top = 1, bottom = 0
     this.overlay = fit && trace(this.data.points, ({ lat, lon }) => {
       const { x, z } = projectGps(fit.origin, lat, lon)
       const { u, v } = pageAt(fit.transform, x, z)
+      left = Math.min(left, u)
+      right = Math.max(right, u)
+      top = Math.min(top, v)
+      bottom = Math.max(bottom, v)
       return { x: u * model.widthM, y: v * model.heightM }
     })
+    if (fit && left >= 0 && top >= 0 && right <= 1 && bottom <= 1) {
+      return { u: (left + right) / 2, v: (top + bottom) / 2,
+        widthM: Math.max(.15, right - left) * model.widthM,
+        heightM: Math.max(.15, bottom - top) * model.heightM }
+    }
   }
 
   render(ctx: CanvasRenderingContext2D, scale: number) {

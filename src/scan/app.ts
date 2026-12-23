@@ -154,7 +154,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     input('boost').disabled = get<HTMLSelectElement>('elevation-source').disabled = button('export').disabled = flat
     updateBoost()
     get('how').querySelector('span')!.textContent = current === 'matching' ? '번호를 선택하고 원본에서 컨트롤 중심을 누르세요' :
-      current === 'editor' ? '원본 위에 보정할 위치를 표시하세요' :
+      current === 'editor' ? '드래그로 이동 · 휠로 확대' :
       current === 'review' ? '등고선을 눌러 고도 확인 · 드래그로 이동 · 휠로 확대' :
       flat ? '클릭으로 높이 확인 · 드래그로 이동 · 휠로 확대' : '클릭으로 높이 확인 · 드래그로 회전 · 우클릭 드래그로 이동 · 휠로 확대'
     const { min, max } = extent(heights)
@@ -164,7 +164,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     get('method').textContent = base ? '표고 자료 원본' : anchored ? '입력 고도 우선' :
       !model.coverage ? assisted ? '평균 표고' : '등고선 없음' : assisted ? '등고선 기준 · 표고 참고' : '지도 등고선'
     const warning = base || settings.exaggeration === 0 ? '' : assisted && project.settings.invert ?
-      '복원한 지형의 높낮이가 뒤집혀 있습니다. 직접 보정에서 높낮이 뒤집기를 확인하세요.' :
+      '복원한 지형의 높낮이가 뒤집혀 있습니다. 지형 보정에서 높낮이 뒤집기를 확인하세요.' :
       !model.coverage && assisted && !anchored ? '등고선을 찾지 못해 평균 표고로 평평하게 표시합니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
       !model.coverage ? '갈색 등고선을 찾지 못했습니다. 감도를 조정하거나 기준 고도를 찍어 주세요.' :
       !assisted && !anchored ? '등고선만으로 추정해 능선과 계곡이 뒤집힐 수 있습니다. 표고 자료와 비교하거나 기준 고도를 입력하세요.' : ''
@@ -182,7 +182,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     current = next
     const configuring = next === 'settings'
     get('editor').hidden = button('apply').hidden = next !== 'editor'
-    get('map-modes').hidden = next === 'review'
+    get('map-modes').hidden = next === 'review' || next === 'editor'
     get('contour-review').hidden = button('close-review').hidden = next !== 'review'
     get('matching').hidden = button('cancel-matching').hidden = button('finish-matching').hidden = next !== 'matching'
     get('settings').hidden = button('edit').hidden = button('export').hidden = !configuring
@@ -230,7 +230,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     const ties = settings.edits.filter(e => e.kind === 'tie').length
     const residual = ties > 2 && model.residual !== undefined ? ' · 오차 ' + model.residual.toFixed(1) + ' m' : ''
     get('gps').querySelector('span')!.textContent = ties >= 2 ? 'GPS 기준점 ' + ties + '개' + residual :
-      project.origin ? 'GPS 좌표 연결됨' : 'GPS 기준점 설정'
+      project.origin ? 'GPS 좌표 연결됨' : '지도 위치 맞추기'
     get('use-map').querySelector('span')!.textContent = !matchingEnabled ? config.saveLabel ?? '지도 저장' :
       ready ? '리플레이에 적용' : '컨트롤 맞추기'
     get('compare').hidden = !model.reference
@@ -261,10 +261,10 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     return task.signal
   }
 
-  async function loadTrack(file?: File) {
+  async function loadTrack(file?: File, gpxOnly = false) {
     const signal = begin('GPX 경로와 컨트롤 원을 맞추는 중…')
     try {
-      await editor.loadTrack(file, signal, config.timing)
+      await editor.loadTrack(file, signal, config.timing, gpxOnly)
       if (!signal.aborted) loading()
     } catch (error) {
       if (!signal.aborted) fail(error)
@@ -280,7 +280,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     }
     const signal = begin('스캔의 색상을 분석하는 중')
     try {
-      if (current === 'editor') {
+      if (current === 'editor' && editor.aligning) {
         next = await applyElevation(project, next.settings, input('auto-dem').checked, signal, loading)
         if (signal.aborted) return
       }
@@ -296,7 +296,10 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
         await loadTrack(file)
       }
     } catch (error) {
-      if (!signal.aborted) fail(error)
+      if (!signal.aborted) {
+        if (current === 'editor' && editor.aligning) editor.showElevationOptions()
+        fail(error)
+      }
     }
   }
 
@@ -357,6 +360,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     const track = input('fit-file')
     get('choose-track').onclick = () => track.click()
     get('punch-apply').onclick = () => loadTrack()
+    get('gpx-only').onclick = () => loadTrack(undefined, true)
     track.onchange = () => {
       const file = track.files?.[0]
       track.value = ''

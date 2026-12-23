@@ -50,6 +50,7 @@ aside { z-index: 2; width: clamp(290px, 22.8cqw, 336px); display: flex; flex-dir
 #thumb { width: 62px; height: 62px; border-radius: 12px; border: 1px solid #172d2221; background: #eef2e7; }
 #summary > span, .map-name { min-width: 0; }
 .map-name b { font-size: 21px; letter-spacing: -.6px; text-overflow: ellipsis; overflow: hidden; }
+aside:has(#editor:not([hidden])) .map-name b { font-size: 17px; }
 #map-scale { display: block; margin-top: 6px; font-size: 13px; color: var(--muted); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 var(--pad); }
 .section-head { justify-content: space-between; }
@@ -139,34 +140,63 @@ input:not([type=range],[type=checkbox],[type=file]), select, textarea { width: 1
 #sense-row { display: flex; align-items: center; gap: 8px; font-weight: 550; }
 #sense-value { margin-right: auto; color: var(--green); font-weight: 670; }
 #dimensions { margin: 7px 0 0; }
-#editor p { margin-top: 0; }
-#editor select { margin-top: 9px; }
-#editor ol { font-size: 13px; margin: 0; padding: 0; list-style: none; }
-#history li { display: flex; align-items: center; gap: 10px; line-height: 1.6; padding-bottom: 5px; }
-#history button { margin-left: auto; }
+#editor { min-height: 100%; display: flex; flex-direction: column; }
+#editor p { margin: 0 0 12px; }
+#editor p:empty { display: none; }
+#editor .outline { font-size: 13px; min-height: 38px; color: var(--green); padding-inline: 12px; }
+#editor details { font-size: 13px; }
+#editor summary { cursor: pointer; font-weight: 600; line-height: 24px; padding: 6px 0; }
+#editor summary:hover, #editor details[open] > summary { color: var(--green); }
+#editor details[open] > summary { margin-bottom: 6px; }
+#tie-heading { display: flex; align-items: center; gap: 7px; margin: 3px 0 9px; font-size: 15px; }
+#tie-heading:not(.success) svg { display: none; }
+#tie-heading svg { border-radius: 50%; width: 21px; height: 21px; padding: 4px; background: #e5f5ee; color: var(--green); stroke-width: 3; }
+#editor #tie-status { color: #193e32; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+#editor #track-note { margin: 0 0 9px; font-size: 12px; }
+#editor .warning :is(#track-note,#tie-status) { color: #92491b; font-size: 13px; }
+#editor #tie-hint { margin-top: 9px; }
+#tie-choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 13px 0; }
+#tie-choices button[aria-pressed=true] { border-color: var(--green); background: #e9f5f0; }
+#move-tools #move-hint { margin: 13px 0; }
+#editor .sub-action { min-height: 36px; color: var(--green); font-size: 13px; white-space: normal; text-align: left; }
+#editor #edit-ties { margin: 12px 0; }
+#editor #edit-ties svg { width: 15px; }
+#editor #edit-history, #editor #punch-options { color: #495e56; }
+#editor ol { font-size: 13px; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+#history li { display: flex; align-items: center; gap: 6px; line-height: 1.6; overflow-wrap: anywhere; }
+#history button { margin-left: auto; min-width: 30px; min-height: 32px; }
 #history svg { width: 15px; }
-#dem-name:not(:empty) { padding-top: 8px; }
+#editor #dem-name:not(:empty) { padding-top: 8px; }
 #gps { width: 100%; height: 36px; margin-top: 15px; font-size: 13px; color: var(--green); }
 #gps svg { width: 16px; }
 .track-file { display: flex; align-items: center; gap: 8px; background: #edf5f0; border-radius: 8px; padding: 6px 10px; color: var(--green); }
 .track-file b { font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .track-file button { margin-left: auto; min-height: 28px; min-width: 28px; }
-#choose-track { width: 100%; margin-bottom: 12px; }
-#track-tools { margin-bottom: 14px; }
-#editor #track-note { margin: 10px 0; }
-#punch-options, #punch-picker { font-size: 13px; }
-#punch-options { margin-bottom: 12px; }
-#punch-options summary { cursor: pointer; color: var(--green); font-weight: 600; padding: 4px 0; }
-#punch-options[open] summary { margin-bottom: 8px; }
-#punch-options p { margin: 5px 0; }
-#punch-splits { display: block; resize: vertical; line-height: 1.5; margin-bottom: 10px; }
-#punch-offset { margin-bottom: 0; }
-#punch-apply { width: 100%; height: 36px; margin-top: 8px; }
-#reset-track { font-size: 13px; color: var(--green); white-space: normal; }
+#choose-track { width: 100%; margin: 0 0 12px; }
+#punch-picker, #punch-options { font-size: 13px; }
+#punch-options[open] { margin-bottom: 12px; }
+#editor :is(#punch-options, #retry-fields) p { margin: 5px 0; }
+#editor #split-details { margin-block: 6px; }
+#editor #punch-splits { display: block; resize: vertical; line-height: 1.5; margin-bottom: 6px; }
+#offset-field { margin-top: 10px; }
+#editor #punch-offset { margin-bottom: 0; }
+#editor #punch-apply { width: 100%; margin-top: 10px; }
+#editor #gpx-only.primary { width: 100%; }
+#editor #retry-fields { font-size: 13px; margin-bottom: 10px; }
+#tie-result.warning ~ #tie-actions #punch-apply { background: var(--green); border-color: var(--green); color: white; }
 #track-plot { width: 100%; display: block; margin: 0 0 10px; background: #f3f6f5; border-radius: 9px; cursor: crosshair; }
 #pick-track .control { font-size: 13px; }
-#tie-status { color: var(--green); font-weight: 600; }
-#auto-dem-options .control { margin: 18px 0 8px; }
+#elevation { margin-top: auto; padding-top: 16px; }
+#elevation-options { padding-top: 8px; border-top: 1px solid var(--line); }
+#dem-mode { color: var(--green); float: right; font-weight: 550; }
+#auto-dem-options .control { margin: 9px 0 14px; }
+#editor #elevation p { margin: 8px 0 0; font-size: 12px; }
+#auto-dem-note { margin: 0; padding: 6px var(--pad) 0; font-size: 12px; }
+#toggle-track { position: absolute; top: 14px; left: 14px; padding: 0 13px; min-height: 37px; font-size: 13px; }
+#toggle-track[aria-pressed=true]::before { content: ''; width: 16px; height: 3px; border-radius: 5px; background: #096bd6; }
+@media (pointer: coarse) {
+  #editor summary, #editor .outline, #editor .sub-action, #editor #history button, #toggle-track { min-height: 44px; }
+}
 #sidebar[hidden] + #stage > :not(#busy, #empty, #message) { display: none; }
 #empty { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; padding: 10px; text-align: center; }
 #empty > svg { width: 48px; height: 48px; stroke-width: 1.35; color: var(--green); }
@@ -205,7 +235,26 @@ input:not([type=range],[type=checkbox],[type=file]), select, textarea { width: 1
 @container editor ((max-width: 820px) and (min-height: 591px)) or ((max-width: 820px) and (orientation: portrait)) or (max-width: 479px) {
   main { flex-direction: column-reverse; }
   aside { width: 100%; max-height: min(48cqh, 480px); border: 0; border-top: 1px solid var(--line); }
+  aside:has(#editor:not([hidden])):has(#summary[aria-expanded=true]) { height: min(48cqh, 480px); }
   #summary { cursor: pointer; }
+  #editor { min-height: 0; }
+  #editor .section-head { padding-top: 10px; margin-bottom: 9px; }
+  #editor #tie-heading { margin-bottom: 4px; }
+  #editor #tie-result:has(.success) { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 12px; }
+  #editor #tie-result .success { align-items: baseline; font-size: 14px; }
+  #editor #tie-result .success svg { display: none; }
+  #editor #tie-status { font-size: 13px; }
+  #editor #track-note { margin-bottom: 0; }
+  #editor #tie-hint { margin: 5px 0; }
+  #editor #edit-ties { margin: 6px 0; }
+  #editor #elevation { padding-top: 6px; }
+  #editor #tie-choices { grid-template-columns: repeat(auto-fit,minmax(47px,1fr)); margin: 9px 0; }
+  #editor #tie-choices button { padding-inline: 4px; }
+  aside:has(#editor:not([hidden])) .actions { padding-block: 8px 12px; }
+  aside:has(#editor:not([hidden])) #summary { padding-block: 7px; }
+  aside:has(#editor:not([hidden])) #thumb { width: 34px; height: 34px; }
+  aside:has(#editor:not([hidden])) #map-scale { display: none; }
+  #auto-dem-note { padding-top: 4px; }
   #summary > svg { display: block; margin-left: auto; }
   #summary[aria-expanded=false] ~ * { display: none; }
   #summary[aria-expanded=true] > svg { transform: rotate(180deg); }

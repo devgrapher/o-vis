@@ -230,12 +230,12 @@ export class ScanView {
   }
 
   // Frame a rectangle on the paper in metres, leaving room for the tools.
-  focusPaper(u: number, v: number, widthM: number, heightM: number) {
+  focusPaper(u: number, v: number, widthM: number, heightM: number, coverage?: number) {
     const target = this.controls.target
     this.camera.position.sub(target)
     target.set((u - .5) * this.model.widthM, 0, (v - .5) * this.model.heightM)
     this.camera.position.add(target)
-    const scale = Math.min(this.width * .62 / widthM, this.height * .54 / heightM)
+    const scale = Math.min(this.width * (coverage ?? .62) / widthM, this.height * (coverage ?? .54) / heightM)
     this.zoom(scale * this.camera.right * 2 / (this.width * this.camera.zoom))
     this.controls.update()
   }

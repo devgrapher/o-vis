@@ -23,8 +23,8 @@ Open the local URL printed by Vite. The demo controls are in Korean.
 ### Create a map from a scan
 
 1. Choose a JPEG, PNG, WebP, or PDF file up to 100 MiB. The editor reads the first page of a PDF. Optionally drag a rectangle around the map to exclude the legend and margins. Confirm the printed scale, scan DPI, and contour interval, then select **Reconstruct in 3D**. The defaults are 1:10,000, a 5 m interval, and automatic contour sensitivity. Map information shows the selected percentage. To adjust it, open settings and turn off **Auto**.
-2. To register the map for GPS replay, select the scan and a GPX from the same course together, add the GPX in map setup, or open **GPS reference points** after reconstruction. Check the blue route on the scan and select **Apply corrections**. The editor shows the fitted dimensions and, with three or more ties, the root mean square error at the ties in metres. You can disable [automatic elevation](#elevation-sources) before applying.
-3. Compare the terrain, the original map draped over the terrain, and the flat scan. Click to inspect elevation. Use [contour inspection](#contour-inspection) to find suspect lines. Manual corrections let you set known elevations or invert relief. **Changing the crop clears the registration, elevation data, and edits.**
+2. To register the map for GPS replay, select the scan and a GPX from the same course together, add the GPX in map setup, or open **지도 위치 맞추기** after reconstruction. Check the blue route on the scan and select **보정 적용**. With three or more ties the editor shows the root mean square error at the ties in metres. Expand **표고** to disable [automatic elevation](#elevation-sources) or supply a GeoTIFF.
+3. Compare the terrain, the original map draped over the terrain, and the flat scan. Click to inspect elevation. Use [contour inspection](#contour-inspection) to find suspect lines. Use **지형 보정** to set known elevations or invert relief. **Changing the crop clears the registration, elevation data, and edits.**
 4. Open the map in the viewer. Load a GPX to replay a run, or explore the terrain directly. Select **Save map file** to download a `.ovis` archive. Reopening it goes straight to the viewer. Keep the source scan and calibration inputs for future edits.
 
 For a sprint map, choose **평면 지형으로 시작** when importing the scan or set **높이 강조** to **0×** in the editor. The ground becomes flat while buildings and vegetation keep their height. Increase the slider to restore the relief.
@@ -41,11 +41,13 @@ The start line is the short bar at the beginning of the line leading to the tria
 
 Use a recording of the full course. An unmarked scan, fewer than six detected circles, a partial track, or a symmetric layout may leave the alignment uncertain. In that case, pick a point on the small track plot or scrub through the recording, then click the corresponding spot on the scan. Repeat at another distant landmark. You can also enter 2–6 WGS84 positions directly. Existing reference points are preserved when loading a GPX for comparison.
 
-Check several parts of the route before applying. A small error at the selected points does not guarantee accuracy elsewhere. The editor processes the GPX locally and retains only the reference points in the project. Load a track separately for replay.
+Check several parts of the route before applying. Use **경로 숨기기** to inspect the original underneath the overlay. A small error at the selected points does not guarantee accuracy elsewhere. Click a marker or choose **기준점 수정** and select its label. Click the correct location on the scan or use the arrow keys to nudge it. The GPS coordinates stay fixed. **수정 취소** restores all positions from the start of that edit. Use **수정 완료** to review the new alignment, then **보정 적용** to rebuild the terrain.
+
+With a GPX loaded, expand **고급 설정** for the file, official times and reference point history. The editor processes the GPX locally and retains only the reference points in the project. Load a track separately for replay.
 
 #### Verify with official punch times
 
-In **공식 펀칭 기록으로 보정**, paste the same runner's cumulative times in course order, ending with the finish. Use seconds, `m:ss` or `h:mm:ss`. For example, `40 2:10 - 3:30 4:00 5:20 6:10` skips visit 3. A leading zero is optional. Clear both fields and run the search again to use the GPX alone.
+In **고급 설정 → 공식 펀칭 기록 직접 입력**, paste the same runner's cumulative times in course order, ending with the finish. Use seconds, `m:ss` or `h:mm:ss`. For example, `40 2:10 - 3:30 4:00 5:20 6:10` skips visit 3. A leading zero is optional. Choose **GPX만으로 맞추기** to retry with just the track.
 
 The editor compares the official elapsed times with actual timestamped GPX samples. It estimates a single start offset when recording and race durations differ by at most 60 seconds. Otherwise enter the offset in seconds, positive if recording started early. The start and finish are excluded as anchors. A failed verification leaves automatic alignment off. With a known offset you can select a visit on the track and click its position on the map.
 
