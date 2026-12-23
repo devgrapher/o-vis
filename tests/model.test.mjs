@@ -22,6 +22,19 @@ import { Race } from '../src/race.ts'
 const close = (actual, expected, tolerance = .001) =>
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} ≠ ${expected}`)
 
+test('new scans use discipline presets or the supplied scale to calculate dimensions in metres', () => {
+  const scan = { crop: { x: 30, y: 20, width: 600, height: 300 }, dpi: 300 }
+  for (const [scale, ratio, interval] of [
+    ['sprint', 4000, 2.5], ['forest', 7500, 5], [undefined, 10000, 5], [4000, 4000, 5],
+  ]) {
+    const project = initial(scan, 1.5, scale)
+    assert.equal(project.ratio, ratio)
+    assert.equal(project.settings.interval, interval)
+    close(project.settings.widthM, 3 * .0254 * ratio)
+    close(project.settings.heightM, 1.5 * .0254 * ratio)
+  }
+})
+
 test('rotated manual registration samples east and south in metres on the local race DEM', () => {
   const dem = Uint16Array.from({ length: 481 ** 2 }, (_, i) => 1000 + i % 481 + 10 * Math.floor(i / 481))
   const transform = [0, -100, 30, 200, 0, -100]

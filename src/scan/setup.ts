@@ -2,6 +2,7 @@ import type { ElevationGrid, Model, Settings } from './model'
 import type { GpsOrigin } from './dem'
 import type { Transform } from './registration'
 import type { Scan } from './input'
+import type { MapDiscipline } from '../map'
 
 export interface Project {
   scan: Scan
@@ -21,12 +22,18 @@ function printedDimensions(crop: Scan['crop'], factor: number, ratio: number, dp
   return { widthM: crop.width * metres, heightM: crop.height * metres }
 }
 
-export function initial(scan: Scan, factor: number, ratio = 10000): Project {
+const presets = {
+  sprint: { ratio: 4000, interval: 2.5 },
+  forest: { ratio: 7500, interval: 5 },
+}
+
+export function initial(scan: Scan, factor: number, scale: number | MapDiscipline = 10000): Project {
+  const { ratio, interval } = typeof scale === 'number' ? { ratio: scale, interval: 5 } : presets[scale]
   return {
     scan, factor, ratio,
     settings: {
       ...printedDimensions(scan.crop, factor, ratio, scan.dpi),
-      interval: 5, sensitivity: 'auto', edits: [], invert: false,
+      interval, sensitivity: 'auto', edits: [], invert: false,
     },
   }
 }

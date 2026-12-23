@@ -19,10 +19,11 @@ Open the local URL printed by Vite. The demo controls are in Korean.
 
 - Open `/?demo` for the Dosolsan sample race. Switch between the terrain and the printed map, jump to a control, or choose **Use my GPX** to clear the sample recording and keep the map. `/replay.html` redirects to this example.
 - Open `/` to start with a scan or open a saved `.ovis` map. The demo keeps your work and GPX in memory until you reload the page. Download the map to keep the reconstructed terrain.
+- Open `/?discipline=sprint` or `/?discipline=forest` to try the [event defaults](#event-defaults) with your own map.
 
 ### Create a map from a scan
 
-1. Choose a JPEG, PNG, WebP, or PDF file up to 100 MiB. The editor reads the first page of a PDF. Optionally drag a rectangle around the map to exclude the legend and margins. Confirm the printed scale, scan DPI, and contour interval, then select **Reconstruct in 3D**. The defaults are 1:10,000, a 5 m interval, and automatic contour sensitivity. Map information shows the selected percentage. To adjust it, open settings and turn off **Auto**.
+1. Choose a JPEG, PNG, WebP, or PDF file up to 100 MiB. The editor reads the first page of a PDF. Optionally drag a rectangle around the map to exclude the legend and margins. Confirm the printed scale, scan DPI, and contour interval, then select **Reconstruct in 3D**. Without a discipline, the defaults are 1:10,000 and a 5 m interval. Contour sensitivity is automatic for all maps. Map information shows the selected percentage. To adjust it, open settings and turn off **Auto**.
 2. To register the map for GPS replay, select the scan and a GPX from the same course together, add the GPX in map setup, or open **지도 위치 맞추기** after reconstruction. Check the blue route on the scan and select **보정 적용**. With three or more ties the editor shows the root mean square error at the ties in metres. Expand **표고** to disable [automatic elevation](#elevation-sources) or supply a GeoTIFF.
 3. Compare the terrain, the original map draped over the terrain, and the flat scan. Click to inspect elevation. Use [contour inspection](#contour-inspection) to find suspect lines. Use **지형 보정** to set known elevations or invert relief. **Changing the crop clears the registration, elevation data, and edits.**
 4. Open the map in the viewer. Load a GPX to replay a run, or explore the terrain directly. Select **Save map file** to download a `.ovis` archive. Reopening it goes straight to the viewer. Keep the source scan and calibration inputs for future edits.
@@ -89,6 +90,18 @@ Only the root React entry point requires React. The package includes ES modules 
 | An edited `Workspace` | Call `forReplay(work)` for an immediate preview, or `await saveMap(forReplay(work))` for a portable `Blob`. |
 | A saved `.ovis` file or HTTP response | Pass the `File` or response `Blob` to `await openMap(blob)` once. Reuse the resulting `ReplayMap`. |
 | A `ReplayMap` and a runner's track | Pass `map` and either `gpx` or `data` to `ReplayViewer` or `mountViewer`. Changing tracks reuses the terrain. |
+
+### Event defaults
+
+Pass the same `discipline` to `MapEditor` and `ReplayViewer`, or to `mountEditor` and `mountViewer`. The editor fills in the scale and contour interval for each new scan. Users can edit both values and switch layers during playback. Opening an existing workspace or archive preserves its terrain.
+
+| `discipline` | Scale | Contour interval | Initial replay layer |
+| --- | --- | --- | --- |
+| `'sprint'` | 1:4,000 | 2.5 m | Printed map |
+| `'forest'` | 1:7,500 | 5 m | 3D terrain |
+| Omitted | 1:10,000 | 5 m | 3D terrain |
+
+For a custom import form, `initial(scan, factor, 'sprint')` and `initial(scan, factor, 'forest')` apply the same presets. A numeric scale denominator keeps the 5 m interval.
 
 ### React
 

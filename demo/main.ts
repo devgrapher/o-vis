@@ -8,7 +8,10 @@ const player = get('replay')
 const settings = get('editor')
 const progress = get('progress')
 const archive = get('archive') as HTMLInputElement
-const sample = new URLSearchParams(location.search).has('demo')
+const query = new URLSearchParams(location.search)
+const sample = query.has('demo')
+const requested = sample ? 'forest' : query.get('discipline')
+const discipline = requested === 'sprint' || requested === 'forest' ? requested : undefined
 let demo: Awaited<ReturnType<typeof import('./dosolsan').loadDemo>> | undefined
 let work: Workspace | undefined
 let map: ReplayMap | undefined
@@ -63,6 +66,7 @@ async function route() {
   player.hidden = true
   settings.hidden = false
   editor = mountEditor(settings, {
+    discipline,
     saveLabel: '지도 열기', map: work, controls: demo?.replay.data?.controls, previewLeg: demo?.previewLeg,
     onClose: map ? back : undefined,
     async onSave(next, preview) {
@@ -90,7 +94,7 @@ async function show(next: ReplayMap) {
   player.hidden = false
   map = next
   viewer = mountViewer(player, {
-    map, ...demo?.replay,
+    map, discipline, ...demo?.replay,
     onSettings: work ? () => {
       history.pushState({ fromReplay: true }, '', '#settings')
       void route().catch(fail)

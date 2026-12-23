@@ -2,6 +2,8 @@ import { fitScan } from './scan/dem.ts'
 import type { Edit, ElevationGrid, Model, Point } from './scan/model.ts'
 import type { Transform } from './scan/registration.ts'
 
+export type MapDiscipline = 'sprint' | 'forest'
+
 export interface Options {
   source: 'guided' | 'scan' | 'dem'
   /** Vertical display scale. Zero flattens the terrain while preserving measured heights. */

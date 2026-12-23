@@ -6,7 +6,7 @@ import {
 } from 'lucide'
 import { clamp, clock, Race, type RaceData } from './race'
 import { raceFromGpx, type GpxOptions } from './gpx'
-import { projectGps, type Place, type ReplayMap } from './map'
+import { projectGps, type MapDiscipline, type Place, type ReplayMap } from './map'
 import { Profile } from './profile'
 import { Standings } from './standings'
 import { TerrainView } from './scene'
@@ -20,6 +20,8 @@ export { openMap } from './archive'
 
 export interface ViewerOptions extends GpxOptions {
   map: ReplayMap
+  /** Sprint replays open on the printed map. The layer can still be changed. */
+  discipline?: MapDiscipline
   gpx?: File | string
   data?: RaceData
   athlete?: string
@@ -303,6 +305,7 @@ export function mountViewer(host: HTMLElement, options: ViewerOptions) {
       }
       map.onclick = () => setLayer(true)
       land.onclick = () => setLayer(false)
+      if (options.discipline === 'sprint') setLayer(true)
       const full = get('#fullscreen')
       full.hidden = !document.fullscreenEnabled
       full.onclick = () => (root.fullscreenElement ? document.exitFullscreen() : get('#viewport').requestFullscreen()).catch(report)

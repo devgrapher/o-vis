@@ -4,7 +4,7 @@ import type { EditorOptions } from './editor'
 
 export type { ViewerOptions, RaceData, Result } from './viewer'
 export type { EditorOptions, Workspace, Project, PunchTiming } from './editor'
-export type { ReplayMap, TerrainMap } from './map'
+export type { MapDiscipline, ReplayMap, TerrainMap } from './map'
 
 interface ContainerProps {
   className?: string
@@ -52,7 +52,7 @@ export function ReplayViewer(props: ReplayViewerProps): ReactElement {
       onSettings: props.onSettings && (() => latest.current.onSettings?.()),
       onError: error => latest.current.onError?.(error),
     })
-  }, [props.map, props.data, props.gpx, props.event, props.category, props.athlete, props.date, props.note, props.places,
+  }, [props.map, props.discipline, props.data, props.gpx, props.event, props.category, props.athlete, props.date, props.note, props.places,
     props.splits, props.visits, props.controls, props.standings, props.startTime, props.altitude, props.maxGapSeconds, !!props.onSettings])
 }
 
@@ -68,5 +68,5 @@ export function MapEditor(props: MapEditorProps): ReactElement {
       onClose: props.onClose && (() => latest.current.onClose?.()),
       onError: error => latest.current.onError?.(error),
     })
-  }, [props.map, props.controls, props.timing, props.previewLeg, props.saveLabel, !!props.onSave, !!props.onClose])
+  }, [props.map, props.discipline, props.controls, props.timing, props.previewLeg, props.saveLabel, !!props.onSave, !!props.onClose])
 }

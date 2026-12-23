@@ -15,9 +15,12 @@ import { Editor } from './editor'
 import { ContourInspector } from './inspector'
 import { applyElevation } from './auto-dem'
 import type { PunchTiming } from './punches'
+import type { MapDiscipline } from '../map'
 
 export interface EditorOptions {
   map?: Workspace
+  /** Set the initial scale and contour interval for newly imported scans. */
+  discipline?: MapDiscipline
   /** Official cumulative times for the runner whose GPX is being aligned. */
   timing?: PunchTiming
   controls?: [number, number][]
@@ -316,7 +319,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
       const { scan, factor } = await decode(maps[0])
       if (signal.aborted) return
       loading()
-      configure(initial(scan, factor), { gpx })
+      configure(initial(scan, factor, config.discipline), { gpx })
     } catch (error) {
       if (!signal.aborted) fail(error)
     }
