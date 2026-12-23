@@ -33,9 +33,9 @@ Drag to rotate and use the wheel or a pinch gesture to zoom. During timed replay
 
 ### Align a scan with a GPX
 
-The editor [detects purple control circles](src/scan/course-circles.ts) of similar size. Clear circles establish a common radius for finding broken rings. Ink on opposite sides supports a partial ring, while dense ink through the centre can indicate a printed number. The detector refines each centre using the pixels along its rim.
+The editor [groups purple control circles by size](src/scan/course-circles.ts). Within each group, clear circles establish a radius for finding broken rings. Ink on opposite sides supports a partial ring, while dense ink through the centre can indicate a printed number. The detector refines each centre using pixels along its rim. For snapping without a GPX, `courseCircles` returns the strongest visual group.
 
-The editor compares the centres with recorded GPX samples. It proposes six widely spaced reference points when the course strongly favours one alignment. On compact courses a few metres of GPS noise can lower the match score. For a lower-scoring alignment, at least 12 circles and at least 90% of all detected circles must match distinct nearby samples. The editor still rejects competing alignments with similar scores.
+The editor [checks each group of 6–40 circles against the GPX](src/scan/gpx-fit.ts). This keeps repeated digits and hatching from crowding out real controls of a different size. Each match needs a distinct recorded sample, and tightly clustered candidates count only once. On compact courses a few metres of GPS noise can lower the match score. A lower-scoring alignment requires at least 12 matches covering at least 90% of that group. The editor proposes six widely spaced reference points and rejects competing alignments within a group or between groups.
 
 The start line is the short bar at the beginning of the line leading to the triangle. There is no punch at the triangle, and a runner may pass beside it. The fit requires neither a sample at the triangle nor a recording that starts exactly on the start line.
 

@@ -7,7 +7,7 @@ const distance2 = (a: Position, b: Position) => (a.x - b.x) ** 2 + (a.z - b.z) *
 
 // Farthest-point sampling keeps bends and extremities even if a runner
 // spends much more time in one small part of the course.
-function spread<T extends Position>(points: T[], limit: number) {
+function spread<T extends Position>(points: T[], limit: number, separation = 0) {
   const distances = new Float64Array(points.length).fill(Infinity)
   const selected: T[] = []
   let next = points.reduce((p, q) => p.z < q.z ? p : q)
@@ -22,7 +22,7 @@ function spread<T extends Position>(points: T[], limit: number) {
         farthest = d
       }
     }
-    if (!farthest) break
+    if (farthest <= separation ** 2) break
   }
   return selected
 }
@@ -64,19 +64,34 @@ function sampleIndex({ track, left, top }: ReturnType<typeof projectTrack>, step
 }
 
 type Placement = { a: number, b: number, tx: number, tz: number, score: number }
+export type GpxMatch = { ties: Tie[], failure?: 'circles' | 'track' | 'ambiguous' | 'unmatched' }
 
-// No timing assumption: the printed start triangle has no punch. A runner
-// may miss its centre and start recording before or after the start line.
-export function matchGpx(circles: Point[], points: GpxPoint[], aspect: number): Tie[] {
-  if (circles.length < 6 || circles.length > 40 || points.length < 6) return []
+function indexTrack(points: GpxPoint[]) {
+  if (points.length < 6) return
   const path = projectTrack(points)
   const span = Math.hypot(path.width, path.height)
-  if (span < 30 || span > 140_000) return []
+  if (span < 30 || span > 140_000) return
   // A grid cell is 0.25% of the GPS extent. Score nearby points within
   // five cells and only use samples within four cells for the final fit.
   const step = span / 400
-  const nearest = sampleIndex(path, step)
-  const samples = spread(path.track, 128)
+  return {
+    points, track: path.track, step, span, toleranceM: 10 * step,
+    nearest: sampleIndex(path, step), samples: spread(path.track, 128),
+  }
+}
+
+function locate({ a, b, tx, tz }: Placement, { x, z }: Position) {
+  return { x: a * x - b * z + tx, z: b * x + a * z + tz }
+}
+
+function disagree(first: Placement, second: Placement, rings: Position[], toleranceM: number) {
+  return rings.some(r => distance2(locate(first, r), locate(second, r)) > toleranceM ** 2)
+}
+
+// No timing assumption: the printed start triangle has no punch. A runner
+// may miss its centre and start recording before or after the start line.
+function matchGroup(circles: Point[], path: NonNullable<ReturnType<typeof indexTrack>>, aspect: number) {
+  const { step, span, nearest, samples, points } = path
   const rings = circles.map(({ u, v }) => ({ x: u * aspect, z: v, u, v }))
   const pairs = rings.flatMap((p, i) => rings.slice(i + 1).map(q => ({ p, q, d: distance2(p, q) })))
     .sort((a, b) => b.d - a.d)
@@ -108,17 +123,9 @@ export function matchGpx(circles: Point[], points: GpxPoint[], aspect: number): 
   }
   placements.sort((p, q) => q.score - p.score)
   const best = placements[0]
-  if (!best || best.score < minScore) return []
-  const locate = ({ a, b, tx, tz }: Placement, { x, z }: Position) => ({
-    x: a * x - b * z + tx, z: b * x + a * z + tz,
-  })
-  // A symmetric or dense course can have two equally convincing answers.
-  for (const other of placements) {
-    if (other.score < ambiguityRatio * best.score) break
-    if (rings.some(r => distance2(locate(best, r), locate(other, r)) > (10 * step) ** 2)) return []
-  }
+  if (!best || best.score < minScore) return
   const used = new Set<number>()
-  const matches = rings.flatMap(r => {
+  const nearby = rings.flatMap(r => {
     const { x, z } = locate(best, r)
     const i = nearest(x, z)
     if (i === -1 || used.has(i) || distance2({ x, z }, path.track[i]) > Math.min(20, 4 * step) ** 2) return []
@@ -129,12 +136,52 @@ export function matchGpx(circles: Point[], points: GpxPoint[], aspect: number): 
   // Accept a weaker fit only if many distinct samples cover almost every ring.
   const precise = best.score - 2 >= .75 * (rings.length - 2)
   const required = precise ? Math.max(6, .75 * rings.length) : Math.max(12, .9 * rings.length)
-  if (matches.length < required) return []
-  const ties = spread(matches, 6).map(({ i, u, v }) => ({ u, v, lat: points[i].lat, lon: points[i].lon }))
+  if (nearby.length < required) return
+  // Several adjacent hatch cells can hit different samples of one short
+  // track section. Convert the placement tolerance to scan units.
+  const separation = Math.min(20, path.toleranceM) / Math.hypot(best.a, best.b)
+  const matches = spread(nearby, nearby.length, separation)
+  if (matches.length < required) return
+  // Only a group with enough distinct matches can veto another group.
+  // Within it, even a runner-up below minScore may be too close to call.
+  for (const other of placements) {
+    if (other.score < ambiguityRatio * best.score) break
+    if (disagree(best, other, rings, path.toleranceM)) return 'ambiguous'
+  }
+  const ties = matches.slice(0, 6).map(({ i, u, v }) => ({ u, v, lat: points[i].lat, lon: points[i].lon }))
   try {
     fitScan(ties, aspect)
-    return ties
+    return { ties, best, rings }
   } catch {
-    return []
+    return
   }
+}
+
+export function matchGpxGroups(groups: Point[][], points: GpxPoint[], aspect: number): GpxMatch {
+  const candidates = groups.filter(group => group.length >= 6 && group.length <= 40)
+  if (!candidates.length) return { ties: [], failure: 'circles' }
+  const path = indexTrack(points)
+  if (!path) return { ties: [], failure: 'track' }
+
+  // Compare each radius independently. Mixing symbols of different sizes
+  // would distort both the estimated extent and the required match count.
+  let accepted
+  for (const group of candidates) {
+    const match = matchGroup(group, path, aspect)
+    if (!match) continue
+    if (match === 'ambiguous') return { ties: [], failure: 'ambiguous' }
+    if (!accepted) {
+      accepted = match
+      continue
+    }
+    const { best, rings } = accepted
+    if (disagree(best, match.best, [...rings, ...match.rings], path.toleranceM)) {
+      return { ties: [], failure: 'ambiguous' }
+    }
+  }
+  return accepted ? { ties: accepted.ties } : { ties: [], failure: 'unmatched' }
+}
+
+export function matchGpx(circles: Point[], points: GpxPoint[], aspect: number): Tie[] {
+  return matchGpxGroups([circles], points, aspect).ties
 }

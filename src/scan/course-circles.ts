@@ -1,13 +1,15 @@
 import type { Point } from './model.ts'
 
 type Ring = Point & { radius: number, score: number }
+const maxRings = 64
 
-function addDistinct(rings: Ring[], candidates: Ring[], width: number, height: number) {
+function distinct(candidates: Ring[], width: number, height: number, rings: Ring[] = []) {
   for (const p of candidates.sort((a, b) => b.score - a.score)) {
-    if (rings.length === 64) break
+    if (rings.length === maxRings) break
     if (rings.some(q => Math.hypot((p.u - q.u) * width, (p.v - q.v) * height) < Math.max(p.radius, q.radius))) continue
     rings.push(p)
   }
+  return rings
 }
 
 // A thick stroke can give several pixel centres the same vote. Use all
@@ -55,7 +57,7 @@ function refine({ u, v, radius }: Ring, course: Uint8Array, width: number, heigh
 
 // Vote for circle centres using only the sparse course ink. Unlike a flood
 // fill, a partial circumference still counts when the overprint has gaps.
-export function courseCircles(course: Uint8Array, width: number, height: number): Point[] {
+export function courseCircleGroups(course: Uint8Array, width: number, height: number): Point[][] {
   const ink: number[] = []
   for (let i = 0; i < course.length; i++) {
     if (course[i]) ink.push(i)
@@ -79,9 +81,11 @@ export function courseCircles(course: Uint8Array, width: number, height: number)
     return peaks
   }
 
-  const candidates: Ring[] = []
+  const rings: Ring[] = []
+  let candidateCount = 0
   const maxRadius = Math.min(Math.max(width, height) / 22, Math.min(width, height) / 4)
   for (let radius = 5; radius <= maxRadius; radius++) {
+    const candidates: Ring[] = []
     const circle = offsets(radius), inner = offsets(.68 * radius), outer = offsets(1.32 * radius)
     // Reject solid blobs, text and nearby strokes of a thicker line.
     for (const j of centres(circle, 19)) {
@@ -91,24 +95,18 @@ export function courseCircles(course: Uint8Array, width: number, height: number)
       for (let k = 0; k < circle.length && score >= 19; k++) {
         if (course[j + inner[k]] || course[j + outer[k]]) score--
       }
-      if (score >= 19) candidates.push({ u: x / width, v: y / height, radius, score })
-      if (candidates.length > 50_000) return []
+      if (score < 19) continue
+      if (++candidateCount > 50_000) return []
+      candidates.push({ u: x / width, v: y / height, radius, score })
     }
+    // Apply the cap separately so a page of repeated digits or hatching
+    // cannot exhaust the candidate budget for the actual control radius.
+    rings.push(...distinct(candidates, width, height))
   }
-
-  const rings: Ring[] = []
-  addDistinct(rings, candidates, width, height)
-  // Repeated characters in a legend can outnumber the actual controls.
-  // Choose the common radius with the most total circumference support.
-  const group = (r: Ring) => rings.filter(p => Math.abs(r.radius - p.radius) <= Math.max(1, r.radius * .12))
-  const support = (group: Ring[]) => group.length < 6 ? group.length : group.reduce((sum, p) => sum + p.score, 0)
-  const controls = rings.map(group).sort((a, b) => support(b) - support(a))[0] ?? []
 
   // Recover broken overprints only at the radius established by clear rings.
   // Sample twice as densely and allow a one-pixel radial shift after resizing.
-  if (controls.length >= 6) {
-    const radii = controls.map(p => p.radius).sort((a, b) => a - b)
-    const radius = radii[Math.floor(radii.length / 2)]
+  function recover(controls: Ring[], radius: number) {
     const samples = 96
     const band = (r: number) => {
       const a = offsets(r - 1, samples), b = offsets(r, samples), c = offsets(r + 1, samples)
@@ -132,10 +130,41 @@ export function courseCircles(course: Uint8Array, width: number, height: number)
       // few off-ring samples where a course leg joins a broken circle.
       const score = hits - noise
       if (hits >= samples / 4 && score >= samples / 5 && pairs >= 2) {
-        partial.push({ u: x / width, v: y / height, radius, score })
+        partial.push({ u: x / width, v: y / height, radius, score: score / 2 })
       }
     }
-    addDistinct(controls, partial, width, height)
+    return distinct(partial, width, height, controls)
   }
-  return controls.flatMap(p => refine(p, course, width, height))
+
+  // Nearby radii often describe the same thick stroke. Keep separate size
+  // groups until broken rings have been recovered and filled centres rejected.
+  const nearby = (r: number, s: number) => Math.abs(r - s) <= Math.max(1, r * .12)
+  const sizes = new Set(rings.map(p => p.radius))
+  const groups = Array.from(sizes, r => {
+    const controls = distinct(rings.filter(p => nearby(r, p.radius)), width, height)
+    const radii = controls.map(p => p.radius).sort((a, b) => a - b)
+    const radius = radii[Math.floor(radii.length / 2)]
+    return { controls, radius, votes: controls.reduce((sum, p) => sum + p.score, 0) }
+  }).sort((a, b) => b.votes - a.votes)
+
+  const results: { radius: number, points: Point[], support: number }[] = []
+  for (const { controls, radius } of groups) {
+    if (results.some(g => nearby(g.radius, radius))) continue
+    const complete = controls.length >= 6 && controls.length < maxRings ? recover(controls, radius) : controls
+    let support = 0
+    const points = complete.flatMap(p => {
+      const centre = refine(p, course, width, height)
+      // Weight angular votes by radius to compare lengths of visible ink.
+      if (centre.length) support += p.score * p.radius
+      return centre
+    })
+    // At the cap the group is truncated, often by a repeated hatch pattern.
+    const reliable = points.length >= 6 && points.length < maxRings
+    results.push({ radius, points, support: reliable ? support : points.length })
+  }
+  return results.sort((a, b) => b.support - a.support).map(g => g.points)
+}
+
+export function courseCircles(course: Uint8Array, width: number, height: number): Point[] {
+  return courseCircleGroups(course, width, height)[0] ?? []
 }

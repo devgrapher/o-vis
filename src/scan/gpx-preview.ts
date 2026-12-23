@@ -1,9 +1,22 @@
 import { parseGpx, type GpxPoint } from '../gpx.ts'
 import { clock } from '../race.ts'
 import { fitScan, projectGps } from './dem.ts'
-import { projectTrack } from './gpx-fit.ts'
+import { projectTrack, type GpxMatch } from './gpx-fit.ts'
 import { pageAt } from './registration.ts'
 import type { Model, Tie } from './model.ts'
+
+async function suggestTies(model: Model, points: GpxPoint[], aspect: number, signal: AbortSignal) {
+  const { default: FitWorker } = await import('./gpx-fit.worker.ts?worker&inline')
+  signal.throwIfAborted()
+  const worker = new FitWorker()
+  return new Promise<GpxMatch>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<GpxMatch>) => resolve(data)
+    worker.onerror = worker.onmessageerror = reject
+    signal.onabort = () => reject(signal.reason)
+    const { width, height } = model.ground
+    worker.postMessage({ course: model.course, width, height, points, aspect })
+  }).finally(() => { signal.onabort = null; worker.terminate() })
+}
 
 export async function readTrack(file: File, model: Model, aspect: number, suggest: boolean, signal: AbortSignal) {
   if (file.size > 32 * 1024 ** 2) throw new Error('32 MB 이내의 GPX를 선택하세요.')
@@ -11,20 +24,16 @@ export async function readTrack(file: File, model: Model, aspect: number, sugges
   if (points.some(p => Math.abs(p.lat) > 85)) throw new Error('보정용 GPX의 위도는 ±85° 이내여야 합니다.')
   const path = projectTrack(points)
   if (Math.hypot(path.width, path.height) < 1) throw new Error('서로 다른 위치가 기록된 GPX를 선택하세요.')
-  let ties: Tie[] = []
+  let match: { ties: Tie[], failure?: GpxMatch['failure'] | 'worker' } = { ties: [] }
   if (suggest) {
-    const { default: FitWorker } = await import('./gpx-fit.worker.ts?worker&inline')
-    signal.throwIfAborted()
-    const worker = new FitWorker()
-    ties = await new Promise<Tie[]>((resolve, reject) => {
-      worker.onmessage = ({ data }: MessageEvent<Tie[]>) => resolve(data)
-      worker.onerror = () => resolve([]) // Manual pairing still works without the worker.
-      signal.onabort = () => reject(signal.reason)
-      const { width, height } = model.ground
-      worker.postMessage({ course: model.course, width, height, points, aspect })
-    }).finally(() => { signal.onabort = null; worker.terminate() })
+    try {
+      match = await suggestTies(model, points, aspect, signal)
+    } catch {
+      signal.throwIfAborted()
+      match.failure = 'worker'
+    }
   }
-  return { name: file.name, points, path, ties }
+  return { name: file.name, points, path, ...match }
 }
 
 type Track = Awaited<ReturnType<typeof readTrack>>

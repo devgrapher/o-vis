@@ -5,6 +5,14 @@ import { heightAt, type Edit, type Model, type Point, type Settings } from './mo
 import type { ScanView } from './view'
 import type { Project } from './setup'
 
+const matchFailure = {
+  circles: '비슷한 크기의 컨트롤 원 6~40개를 찾지 못했습니다. 범례를 제외하고 코스 전체를 선택하세요.',
+  track: 'GPX 기록 지점 수나 경로 범위가 자동 보정에 맞지 않습니다. 경기 전체가 담긴 GPX를 선택하세요.',
+  ambiguous: '경로가 여러 위치에 비슷하게 맞습니다. 기준점을 직접 선택하세요.',
+  unmatched: '경로와 일치하는 컨트롤이 부족합니다. 같은 코스의 전체 GPX인지 확인하세요.',
+  worker: '자동 보정을 실행하지 못했습니다. 기준점을 직접 선택하세요.',
+}
+
 export class Editor {
   private canvas: HTMLCanvasElement
   private dialog: HTMLDialogElement
@@ -184,13 +192,14 @@ export class Editor {
     if (this.track) {
       this.track.update(fit, this.model!)
       if (fit) status.textContent += ' · ' + Math.round(fit.widthM) + ' × ' + Math.round(fit.heightM) + ' m'
-      const suggested = this.track.data.ties.some(tie => points.includes(tie))
+      const { ties, failure } = this.track.data
+      const suggested = ties.some(tie => points.includes(tie))
       this.get('reset-track').hidden = !suggested
       this.get('pick-track').hidden = points.length >= 6
       this.get('track-note').textContent = fit ?
         (suggested ? '자동으로 찾은 기준점입니다. ' : '') + '파란 경로와 지도상의 코스가 맞는지 확인한 뒤 보정 적용을 누르세요.' :
         points.length ? '기준점을 추가하거나 잘못 연결한 지점을 삭제하세요.' :
-          this.track.data.ties.length ? '직접 맞출 기준점을 선택하세요.' : '자동으로 맞추기 어렵습니다. 경로에서 직접 기준점을 선택하세요.'
+          failure ? matchFailure[failure] : '직접 맞출 기준점을 선택하세요.'
     }
     const auto = this.input('auto-dem')
     auto.disabled = !!dem
@@ -232,6 +241,7 @@ export class Editor {
         return
       }
       this.draft!.edits.push({ kind: 'tie', point: { ...point, lat, lon } })
+      this.track.data.failure = undefined
       this.refresh()
       return
     }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fitScan } from '../src/scan/dem.ts'
-import { matchGpx } from '../src/scan/gpx-fit.ts'
-import { courseCircles } from '../src/scan/course-circles.ts'
+import { matchGpx, matchGpxGroups } from '../src/scan/gpx-fit.ts'
+import { courseCircles, courseCircleGroups } from '../src/scan/course-circles.ts'
 
 const rings = [[.13, .2], [.8, .31], [.67, .48], [.85, .85], [.25, .84], [.1, .52], [.45, .66], [.32, .31]]
   .map(([u, v]) => ({ u, v }))
@@ -69,6 +69,22 @@ test('a competing alignment can be ambiguous even below the minimum passing scor
   assert.deepEqual(matchGpx(controls, [...partial, ...shifted], .75), [])
 })
 
+test('separate radius groups must agree when both fit the recording', () => {
+  const track = rings.map(gps)
+  const shifted = rings.map(({ u, v }) => ({ u: u + .07, v }))
+  assert.equal(matchGpx(shifted, track, 1.5).length, 6)
+  assert.deepEqual(matchGpxGroups([rings, shifted], track, 1.5), { ties: [], failure: 'ambiguous' })
+  assert.equal(matchGpxGroups([rings, rings.slice().reverse()], track, 1.5).ties.length, 6)
+  assert.equal(matchGpxGroups([rings.slice(0, 5)], track, 1.5).failure, 'circles')
+  assert.equal(matchGpxGroups([rings], track.slice(0, 5), 1.5).failure, 'track')
+})
+
+test('adjacent hatch cells matching different samples cannot inflate the number of independent controls', () => {
+  const clusters = rings.slice(0, 5).flatMap(({ u, v }) => [{ u, v }, { u: u + .009, v }])
+  const track = clusters.map(gps)
+  assert.deepEqual(matchGpxGroups([clusters], track, 1.5), { ties: [], failure: 'unmatched' })
+})
+
 test('a blank scan or dense colour patch cannot establish reference points', () => {
   const ink = new Uint8Array(512 * 512)
   assert.deepEqual(courseCircles(ink, 512, 512), [])
@@ -95,10 +111,9 @@ test('thick overprints retain subpixel centres and a filled lookalike is discard
   }
 })
 
-test('broken outer controls restore the course extent despite repeated smaller legend symbols', () => {
+function overprint() {
   const width = 900, height = 600
   const ink = new Uint8Array(width * height)
-  const controls = [[60, 165], [280, 250], [420, 130], [545, 331], [570, 190], [315, 386], [390, 305], [805, 422]]
   function ring(x, y, radius, arcs = 1, fraction = 1) {
     for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
       if (Math.abs(Math.hypot(dx, dy) - radius) > .9) continue
@@ -106,6 +121,12 @@ test('broken outer controls restore the course extent despite repeated smaller l
       if (phase % 1 < fraction) ink[(y + dy) * width + x + dx] = 255
     }
   }
+  return { width, height, ink, ring }
+}
+
+test('broken outer controls restore the course extent despite repeated smaller legend symbols', () => {
+  const { width, height, ink, ring } = overprint()
+  const controls = [[60, 165], [280, 250], [420, 130], [545, 331], [570, 190], [315, 386], [390, 305], [805, 422]]
   for (const [x, y] of controls.slice(1, -1)) ring(x, y, 22)
   for (const [x, y] of [controls[0], controls.at(-1)]) ring(x, y, 22, 4, .32)
   ring(690, 135, 22, 1, .34) // One isolated arc, with no ink opposite it.
@@ -120,4 +141,30 @@ test('broken outer controls restore the course extent despite repeated smaller l
   const ties = matchGpx(circles, points, width / height)
   assert.equal(ties.length, 6)
   assert.ok(fitScan(ties, width / height).errorM < 1)
+})
+
+test('a crowded legend cannot displace another radius before GPX verification', () => {
+  const track = rings.map(gps)
+  // First make the wrong size visibly stronger, then exceed the peak cap.
+  for (const count of [28, 72]) {
+    const { width, height, ink, ring } = overprint()
+    for (const [i, p] of rings.entries()) ring(p.u * width, p.v * height, 22, 4, i < 6 ? 1 : .32)
+    for (let i = 0; i < count; i++) ring(25 + 24 * (i % 36), 24 + 28 * Math.floor(i / 36), 10)
+    const groups = courseCircleGroups(ink, width, height)
+    if (count === 28) assert.ok(groups[0].length > rings.length)
+    const { ties } = matchGpxGroups(groups, track, width / height)
+    assert.equal(ties.length, 6)
+    assert.ok(Math.abs(fitScan(ties, width / height).widthM - 900) < 2)
+  }
+})
+
+test('a broken control can overlap a clear one without changing the input mask', () => {
+  const { width, height, ink, ring } = overprint()
+  for (const p of rings) ring(p.u * width, p.v * height, 22)
+  const x = rings[0].u * width + 36, y = rings[0].v * height
+  ring(x, y, 22, 4, .32)
+  const before = ink.slice()
+  const found = courseCircles(ink, width, height)
+  assert.ok(found.some(p => Math.hypot(p.u * width - x, p.v * height - y) < 2))
+  assert.deepEqual(ink, before)
 })
