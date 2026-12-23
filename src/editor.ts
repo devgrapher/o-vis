@@ -1,4 +1,5 @@
 export { mountEditor, type EditorOptions } from './scan/app'
+export type { PunchTiming } from './scan/punches'
 export { initial, type Project } from './scan/setup'
 export { decode, cropped, type Scan } from './scan/input'
 export { buildJob, forReplay, reconstruct, defaults, type Workspace, type Options } from './scan/workspace'

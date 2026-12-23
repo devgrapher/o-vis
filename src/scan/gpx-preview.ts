@@ -2,10 +2,11 @@ import { parseGpx, type GpxPoint } from '../gpx.ts'
 import { clock } from '../race.ts'
 import { fitScan, projectGps } from './dem.ts'
 import { projectTrack, type GpxMatch } from './gpx-fit.ts'
+import { punchSamples, validTiming, type PunchTiming } from './punches.ts'
 import { pageAt } from './registration.ts'
 import type { Model, Tie } from './model.ts'
 
-async function suggestTies(model: Model, points: GpxPoint[], aspect: number, signal: AbortSignal) {
+async function suggestTies(model: Model, points: GpxPoint[], aspect: number, signal: AbortSignal, timing?: PunchTiming) {
   const { default: FitWorker } = await import('./gpx-fit.worker.ts?worker&inline')
   signal.throwIfAborted()
   const worker = new FitWorker()
@@ -14,29 +15,40 @@ async function suggestTies(model: Model, points: GpxPoint[], aspect: number, sig
     worker.onerror = worker.onmessageerror = reject
     signal.onabort = () => reject(signal.reason)
     const { width, height } = model.ground
-    worker.postMessage({ course: model.course, width, height, points, aspect })
+    worker.postMessage({ course: model.course, width, height, points, aspect, timing })
   }).finally(() => { signal.onabort = null; worker.terminate() })
 }
 
-export async function readTrack(file: File, model: Model, aspect: number, suggest: boolean, signal: AbortSignal) {
+export async function readTrack(file: File) {
   if (file.size > 32 * 1024 ** 2) throw new Error('32 MB 이내의 GPX를 선택하세요.')
   const points = parseGpx(await file.text())
   if (points.some(p => Math.abs(p.lat) > 85)) throw new Error('보정용 GPX의 위도는 ±85° 이내여야 합니다.')
   const path = projectTrack(points)
   if (Math.hypot(path.width, path.height) < 1) throw new Error('서로 다른 위치가 기록된 GPX를 선택하세요.')
-  let match: { ties: Tie[], failure?: GpxMatch['failure'] | 'worker' } = { ties: [] }
-  if (suggest) {
-    try {
-      match = await suggestTies(model, points, aspect, signal)
-    } catch {
-      signal.throwIfAborted()
-      match.failure = 'worker'
-    }
-  }
-  return { name: file.name, points, path, ...match }
+  return { name: file.name, points, path }
 }
 
-type Track = Awaited<ReturnType<typeof readTrack>>
+type Recording = Awaited<ReturnType<typeof readTrack>>
+type Track = Recording & {
+  ties: Tie[]
+  failure?: GpxMatch['failure'] | 'worker'
+  punches?: GpxMatch['punches']
+  timing?: PunchTiming
+}
+
+export async function alignTrack({ name, points, path }: Recording, model: Model, aspect: number,
+                                 suggest: boolean, signal: AbortSignal, timing?: PunchTiming): Promise<Track> {
+  const track: Track = { name, points, path, timing, ties: [] }
+  if (suggest) {
+    try {
+      Object.assign(track, await suggestTies(model, points, aspect, signal, timing))
+    } catch {
+      signal.throwIfAborted()
+      track.failure = 'worker'
+    }
+  }
+  return track
+}
 
 function trace(points: GpxPoint[], position: (p: GpxPoint, index: number) => { x: number, y: number }) {
   const path = new Path2D()
@@ -67,9 +79,10 @@ export class GpxPreview {
   private overlay?: Path2D
   private slider: HTMLInputElement
   private canvas: HTMLCanvasElement
+  private visit: HTMLSelectElement
 
   constructor(private root: ShadowRoot, readonly data: Track) {
-    const { path, points, name } = data
+    const { path, points, name, timing, punches } = data
     const slider = this.slider = root.querySelector<HTMLInputElement>('#track-position')!
     const canvas = this.canvas = root.querySelector<HTMLCanvasElement>('#track-plot')!
     root.getElementById('track-name')!.textContent = name
@@ -81,7 +94,21 @@ export class GpxPreview {
     this.overview = trace(points, (_, i) => this.positions[i])
     slider.max = String(points.length - 1)
     slider.value = '0'
-    slider.oninput = () => this.drawPicker()
+    const visit = this.visit = root.querySelector<HTMLSelectElement>('#punch-visit')!
+    const offset = punches?.offset ?? timing?.startOffsetSeconds
+    visit.replaceChildren(new Option('경로에서 직접 선택', ''))
+    if (timing && validTiming(timing) && offset !== undefined && points[0].timeMs !== undefined) {
+      for (const p of punchSamples(points, timing, offset)) {
+        const time = clock((points[p.index].timeMs! - points[0].timeMs!) / 1000)
+        visit.add(new Option(p.visit + '번 · GPX ' + time, String(p.index)))
+      }
+    }
+    root.getElementById('punch-picker')!.hidden = visit.length <= 1
+    visit.onchange = () => {
+      if (visit.value) slider.value = visit.value
+      this.drawPicker()
+    }
+    slider.oninput = () => { visit.value = ''; this.drawPicker() }
     canvas.onclick = event => {
       const rect = canvas.getBoundingClientRect()
       const px = (event.clientX - rect.left) * canvas.width / rect.width
@@ -91,6 +118,7 @@ export class GpxPreview {
         const d = (x - px) ** 2 + (y - py) ** 2
         if (d < best) { best = d; selected = i }
       })
+      visit.value = ''
       slider.value = String(selected)
       this.drawPicker()
     }
@@ -130,6 +158,8 @@ export class GpxPreview {
 
   close() {
     this.slider.oninput = this.canvas.onclick = null
+    this.visit.onchange = null
+    this.visit.replaceChildren()
     this.root.getElementById('track-name')!.textContent = ''
   }
 }

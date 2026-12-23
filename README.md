@@ -43,6 +43,19 @@ Use a recording of the full course. An unmarked scan, fewer than six detected ci
 
 Check several parts of the route before applying. A small error at the selected points does not guarantee accuracy elsewhere. The editor processes the GPX locally and retains only the reference points in the project. Load a track separately for replay.
 
+#### Verify with official punch times
+
+In **공식 펀칭 기록으로 보정**, paste the same runner's cumulative times in course order, ending with the finish. Use seconds, `m:ss` or `h:mm:ss`. For example, `40 2:10 - 3:30 4:00 5:20 6:10` skips visit 3. A leading zero is optional. Clear both fields and run the search again to use the GPX alone.
+
+The editor compares the official elapsed times with actual timestamped GPX samples. It estimates a single start offset when recording and race durations differ by at most 60 seconds. Otherwise enter the offset in seconds, positive if recording started early. The start and finish are excluded as anchors. A failed verification leaves automatic alignment off. With a known offset you can select a visit on the track and click its position on the map.
+
+Hosts can pass a stable `timing` object of type `PunchTiming` to `MapEditor` or `mountEditor`. The example above corresponds to `{ splits: [0, 40, 130, 210, 240, 320, 370], visits: [0, 1, 2, 4, 5, 6, 7] }`. Both arrays include the start and finish. Omit `visits` for consecutive visits. Set `startOffsetSeconds` to override the estimate.
+
+- On a new scan, the editor compares groups of 5–40 circles with 5–40 recorded intermediate punches. It infers visit numbers from time and position. The detector's output order has no significance. A tighter full-track fit is kept only when every anchor agrees with its timed visit.
+- If the host also supplies `timing.coursePoints`, pass the confirmed `{ u, v }` positions in the current crop, including the triangle, all controls (even skipped visits) and the finish. The editor pairs positions by visit number and needs at least four distinct locations. This works without detected circles.
+
+The editor does not save the official times or the GPX in the map.
+
 ## Install
 
 Install the package from Git in the consuming project.

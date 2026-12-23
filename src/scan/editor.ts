@@ -1,6 +1,8 @@
 import { createElement, X } from 'lucide'
 import { fitScan } from './dem'
-import { GpxPreview, readTrack } from './gpx-preview'
+import { alignTrack, GpxPreview, readTrack } from './gpx-preview'
+import { parsePunchInput } from './punch-input'
+import { validTiming, type PunchTiming } from './punches'
 import { heightAt, type Edit, type Model, type Point, type Settings } from './model'
 import type { ScanView } from './view'
 import type { Project } from './setup'
@@ -10,6 +12,10 @@ const matchFailure = {
   track: 'GPX 기록 지점 수나 경로 범위가 자동 보정에 맞지 않습니다. 경기 전체가 담긴 GPX를 선택하세요.',
   ambiguous: '경로가 여러 위치에 비슷하게 맞습니다. 기준점을 직접 선택하세요.',
   unmatched: '경로와 일치하는 컨트롤이 부족합니다. 같은 코스의 전체 GPX인지 확인하세요.',
+  timing: '출발부터 도착까지의 누적 시간과 컨트롤 순서를 확인하세요.',
+  timestamps: 'GPX에 시각이 없어 펀칭 기록을 사용할 수 없습니다. 입력란을 비우고 GPX만 사용하세요.',
+  offset: '녹화 시간과 완주 기록이 1분 넘게 다릅니다. 출발 시차를 직접 입력하세요.',
+  punches: '펀칭 지점이 충분히 일치하지 않습니다. 선수와 출발 시차를 확인하세요.',
   worker: '자동 보정을 실행하지 못했습니다. 기준점을 직접 선택하세요.',
 }
 
@@ -52,8 +58,7 @@ export class Editor {
     }
     this.get('close-track').onclick = () => {
       clearSuggestions()
-      this.track?.close()
-      this.track = undefined
+      this.closeTrack()
       this.refresh()
     }
     this.get('reset-track').onclick = () => {
@@ -125,9 +130,17 @@ export class Editor {
     this.refresh()
   }
 
-  stop() {
+  private closeTrack() {
     this.track?.close()
     this.track = undefined
+    this.get<HTMLTextAreaElement>('punch-splits').value = ''
+    this.input('punch-offset').value = ''
+    this.get('punch-error').textContent = ''
+    this.get('track-note').textContent = ''
+  }
+
+  stop() {
+    this.closeTrack()
     this.draft = undefined
     this.model = undefined
     this.pending = undefined
@@ -138,13 +151,52 @@ export class Editor {
     this.get('dem-name').textContent = ''
   }
 
-  async loadTrack(file: File, signal: AbortSignal) {
+  async loadTrack(file: File | undefined, signal: AbortSignal, timing?: PunchTiming) {
     const edits = this.draft!.edits
-    const suggest = !edits.some(e => e.kind === 'tie')
-    const data = await readTrack(file, this.model!, this.aspect, suggest, signal)
+    const previous = this.track?.data
+    const field = this.get<HTMLTextAreaElement>('punch-splits')
+    const offset = this.input('punch-offset')
+    const error = this.get('punch-error')
+    error.textContent = ''
+    if (file) {
+      this.get<HTMLDetailsElement>('punch-options').open = false
+      field.value = offset.value = ''
+      if (timing && validTiming(timing)) {
+        const entries = Array<string>(timing.visits?.at(-1) ?? timing.splits.length - 1).fill('-')
+        for (let i = 1; i < timing.splits.length; i++) entries[(timing.visits?.[i] ?? i) - 1] = String(timing.splits[i])
+        field.value = entries.join(' ')
+        offset.value = String(timing.startOffsetSeconds ?? '')
+      }
+    } else {
+      if (!previous) return
+      try {
+        const parsed = parsePunchInput(field.value, offset.value)
+        timing = parsed && { ...parsed, coursePoints: timing?.coursePoints }
+      } catch (e) {
+        error.textContent = (e as Error).message
+        return
+      }
+    }
+    const recording = file ? await readTrack(file) : previous!
+    signal.throwIfAborted()
+    // Replacing suggestions must never discard manually entered reference points.
+    const retained = edits.filter(e => e.kind !== 'tie' || !previous?.ties.includes(e.point))
+    const suggest = !retained.some(e => e.kind === 'tie')
+    if (!suggest && retained.length !== edits.length) {
+      error.textContent = '직접 지정한 기준점이 있습니다. 먼저 자동 기준점을 지우거나 직접 지정한 기준점을 삭제하세요.'
+      return
+    }
+    const data = await alignTrack(recording, this.model!, this.aspect, suggest, signal, timing)
     if (signal.aborted) return
+    this.track?.close()
     this.track = new GpxPreview(this.root, data)
-    for (const point of data.ties) edits.push({ kind: 'tie', point })
+    if (suggest) {
+      for (const point of data.ties) retained.push({ kind: 'tie', point })
+      this.draft!.edits = retained
+    } else if (!file) {
+      error.textContent = '직접 지정한 기준점을 유지했습니다. 자동으로 다시 찾으려면 기준점을 먼저 삭제하세요.'
+    }
+    if (data.punches) this.get<HTMLDetailsElement>('punch-options').open = false
     this.refresh()
   }
 
@@ -173,6 +225,12 @@ export class Editor {
     this.draw()
   }
 
+  private pointLabel(edit: Edit, index: number) {
+    const data = this.track?.data
+    const visit = data && edit.kind === 'tie' && data.punches?.visits[data.ties.indexOf(edit.point)]
+    return visit ? visit + '번' : String(index + 1)
+  }
+
   private refresh() {
     const { edits, dem } = this.draft!
     const points = edits.flatMap(edit => edit.kind === 'tie' ? [edit.point] : [])
@@ -192,13 +250,17 @@ export class Editor {
     if (this.track) {
       this.track.update(fit, this.model!)
       if (fit) status.textContent += ' · ' + Math.round(fit.widthM) + ' × ' + Math.round(fit.heightM) + ' m'
-      const { ties, failure } = this.track.data
+      const { ties, failure, punches, timing } = this.track.data
       const suggested = ties.some(tie => points.includes(tie))
+      const summary = suggested && punches && ties.every(tie => points.includes(tie)) ?
+        '공식 펀칭 ' + punches.count + '곳 일치 · 출발 시차 ' + (punches.offset > 0 ? '+' : '') + punches.offset + '초. ' :
+        suggested ? '자동으로 찾은 기준점입니다. ' : ''
       this.get('reset-track').hidden = !suggested
       this.get('pick-track').hidden = points.length >= 6
       this.get('track-note').textContent = fit ?
-        (suggested ? '자동으로 찾은 기준점입니다. ' : '') + '파란 경로와 지도상의 코스가 맞는지 확인한 뒤 보정 적용을 누르세요.' :
+        summary + '파란 경로와 지도상의 코스가 맞는지 확인한 뒤 보정 적용을 누르세요.' :
         points.length ? '기준점을 추가하거나 잘못 연결한 지점을 삭제하세요.' :
+          failure === 'circles' && timing ? '컨트롤 원이 부족합니다. 출발 시차를 입력하면 펀칭 번호별로 직접 맞출 수 있습니다.' :
           failure ? matchFailure[failure] : '직접 맞출 기준점을 선택하세요.'
     }
     const auto = this.input('auto-dem')
@@ -216,7 +278,7 @@ export class Editor {
       const item = document.createElement('li')
       const label = edit.kind === 'height' ? '고도 ' + edit.meters + ' m'
         : edit.point.lat.toFixed(5) + ', ' + edit.point.lon.toFixed(5)
-      item.textContent = (i + 1) + '. ' + label
+      item.textContent = this.pointLabel(edit, i) + '. ' + label
       const remove = document.createElement('button')
       remove.setAttribute('aria-label', item.textContent + ' 삭제')
       remove.append(createElement(X))
@@ -279,7 +341,7 @@ export class Editor {
     ctx.textAlign = 'left'
     this.draft.edits.forEach((edit, index) => {
       const { x, y } = this.view.project(edit.point)
-      const label = String(index + 1) + (edit.kind === 'height' ? ' · ' + edit.meters + ' m' : '')
+      const label = this.pointLabel(edit, index) + (edit.kind === 'height' ? ' · ' + edit.meters + ' m' : '')
       const w = ctx.measureText(label).width + 14
       ctx.fillStyle = edit.kind === 'height' ? '#145142' : '#1d589a'
       ctx.strokeStyle = 'white'

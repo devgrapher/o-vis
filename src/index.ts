@@ -3,7 +3,7 @@ import type { ViewerOptions } from './viewer'
 import type { EditorOptions } from './editor'
 
 export type { ViewerOptions, RaceData, Result } from './viewer'
-export type { EditorOptions, Workspace, Project } from './editor'
+export type { EditorOptions, Workspace, Project, PunchTiming } from './editor'
 export type { ReplayMap, TerrainMap } from './map'
 
 interface ContainerProps {
@@ -68,5 +68,5 @@ export function MapEditor(props: MapEditorProps): ReactElement {
       onClose: props.onClose && (() => latest.current.onClose?.()),
       onError: error => latest.current.onError?.(error),
     })
-  }, [props.map, props.controls, props.previewLeg, props.saveLabel, !!props.onSave, !!props.onClose])
+  }, [props.map, props.controls, props.timing, props.previewLeg, props.saveLabel, !!props.onSave, !!props.onClose])
 }

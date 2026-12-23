@@ -14,9 +14,12 @@ import { registerScan } from './registration'
 import { Editor } from './editor'
 import { ContourInspector } from './inspector'
 import { applyElevation } from './auto-dem'
+import type { PunchTiming } from './punches'
 
 export interface EditorOptions {
   map?: Workspace
+  /** Official cumulative times for the runner whose GPX is being aligned. */
+  timing?: PunchTiming
   controls?: [number, number][]
   previewLeg?: number
   saveLabel?: string
@@ -258,10 +261,10 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     return task.signal
   }
 
-  async function loadTrack(file: File) {
+  async function loadTrack(file?: File) {
     const signal = begin('GPX 경로와 컨트롤 원을 맞추는 중…')
     try {
-      await editor.loadTrack(file, signal)
+      await editor.loadTrack(file, signal, config.timing)
       if (!signal.aborted) loading()
     } catch (error) {
       if (!signal.aborted) fail(error)
@@ -353,6 +356,7 @@ export function mountEditor(host: HTMLElement, config: EditorOptions = {}) {
     }
     const track = input('fit-file')
     get('choose-track').onclick = () => track.click()
+    get('punch-apply').onclick = () => loadTrack()
     track.onchange = () => {
       const file = track.files?.[0]
       track.value = ''

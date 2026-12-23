@@ -19,7 +19,7 @@
 }
 * { box-sizing: border-box; }
 :host([hidden]), [hidden] { display: none !important; }
-button, a, input, select { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+button, a, input, select, textarea { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
 button, a, .brand, .control, .section-head, .actions, .bottom, .map-name, #how, #busy {
   display: flex; align-items: center; gap: 8px;
 }
@@ -33,7 +33,7 @@ button, a, label, #stage { user-select: none; }
 .primary, .outline { height: 41px; padding-inline: 16px; }
 .primary { background: var(--green); color: white; }
 .primary:hover { background: #0e513e; color: white; }
-.outline, select, input:not([type=range],[type=checkbox],[type=file]) { border: 1px solid #d9e0db; background: #fff; }
+.outline, select, textarea, input:not([type=range],[type=checkbox],[type=file]) { border: 1px solid #d9e0db; background: #fff; }
 header { height: var(--bar); display: flex; align-items: center; gap: 20px; padding: 0 var(--pad); border-bottom: 1px solid var(--line); }
 #back { margin-right: -8px; }
 #use-map { min-width: 145px; }
@@ -62,7 +62,7 @@ dl { margin: 0; display: grid; gap: 12px; font-size: 13px; }
 dl div { display: flex; justify-content: space-between; align-items: center; }
 dt { color: var(--muted); }
 dd { margin: 0; font-weight: 580; }
-#warning, #setting-error { color: #99571b; }
+#warning, #setting-error, #punch-error { color: #99571b; }
 label { font-weight: 550; }
 .control { font-size: 14px; font-weight: 510; cursor: pointer; }
 .control svg { color: #566b62; margin-right: 3px; }
@@ -135,7 +135,7 @@ h3 { font-size: 15px; margin-bottom: -5px; }
 #preview { display: grid; place-items: center; background: #edf1ea; border-radius: 10px; position: relative; min-width: 0; grid-template-columns: minmax(0, 1fr); min-height: 280px; }
 #crop { display: block; max-width: 100%; max-height: 325px; touch-action: none; cursor: crosshair; }
 #clear-crop { position: absolute; right: 8px; bottom: 8px; background: white; border: 1px solid #d5dfd9; padding: 7px; font-size: 12px; }
-input:not([type=range],[type=checkbox],[type=file]), select { width: 100%; padding: 10px; border-radius: 8px; margin: 6px 0 15px; }
+input:not([type=range],[type=checkbox],[type=file]), select, textarea { width: 100%; padding: 10px; border-radius: 8px; margin: 6px 0 15px; }
 #sense-row { display: flex; align-items: center; gap: 8px; font-weight: 550; }
 #sense-value { margin-right: auto; color: var(--green); font-weight: 670; }
 #dimensions { margin: 7px 0 0; }
@@ -154,6 +154,14 @@ input:not([type=range],[type=checkbox],[type=file]), select { width: 100%; paddi
 #choose-track { width: 100%; margin-bottom: 12px; }
 #track-tools { margin-bottom: 14px; }
 #editor #track-note { margin: 10px 0; }
+#punch-options, #punch-picker { font-size: 13px; }
+#punch-options { margin-bottom: 12px; }
+#punch-options summary { cursor: pointer; color: var(--green); font-weight: 600; padding: 4px 0; }
+#punch-options[open] summary { margin-bottom: 8px; }
+#punch-options p { margin: 5px 0; }
+#punch-splits { display: block; resize: vertical; line-height: 1.5; margin-bottom: 10px; }
+#punch-offset { margin-bottom: 0; }
+#punch-apply { width: 100%; height: 36px; margin-top: 8px; }
 #reset-track { font-size: 13px; color: var(--green); white-space: normal; }
 #track-plot { width: 100%; display: block; margin: 0 0 10px; background: #f3f6f5; border-radius: 9px; cursor: crosshair; }
 #pick-track .control { font-size: 13px; }
